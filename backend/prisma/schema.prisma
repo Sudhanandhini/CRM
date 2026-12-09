@@ -1,0 +1,325 @@
+// Prisma schema mirroring the Mongoose models in src/models (Vidyqora Lead Manager).
+// Collection and field names are mapped so both ORMs read/write the same documents.
+// Keep this file in sync when a Mongoose model changes.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("MONGO_URI")
+}
+
+enum Role {
+  admin
+  manager
+  counsellor
+  accounts
+}
+
+type RolePermissions {
+  manager    String[]
+  counsellor String[]
+  accounts   String[]
+}
+
+model User {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  email       String    @unique
+  password    String
+  role        Role
+  phone       String?
+  department  String?
+  designation String?
+  employeeId  String?
+  active      Boolean   @default(true)
+  deletedAt   DateTime?
+  deletedById String?   @map("deletedBy") @db.ObjectId
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  notifications Notification[] @relation("NotificationUser")
+
+  @@index([role])
+  @@map("users")
+}
+
+model Notification {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @map("user") @db.ObjectId
+  user      User     @relation("NotificationUser", fields: [userId], references: [id])
+  title     String
+  body      String?
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, read, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model Settings {
+  id              String           @id @default(auto()) @map("_id") @db.ObjectId
+  key             String           @unique @default("main")
+  institutionName String?
+  permissions     RolePermissions?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@map("settings")
+}
+
+// ---------- Lead Manager, Form Desk and need folders ----------
+
+type LeadOwnerSlot {
+  userId String? @map("user") @db.ObjectId
+  active Boolean @default(true)
+}
+
+type LeadRule {
+  id       String?  @map("_id") @db.ObjectId
+  field    String?
+  value    String?
+  ownerIds String[] @map("owners") @db.ObjectId
+}
+
+type LeadStage {
+  name      String?
+  color     String?
+  subStages String[]
+}
+
+type LeadEmails {
+  welcome    Boolean @default(true)
+  assigned   Boolean @default(true)
+  reminder   Boolean @default(true)
+  escalation Boolean @default(true)
+  applied    Boolean @default(true)
+  paid       Boolean @default(true)
+}
+
+type LeadApiKey {
+  id         String?   @map("_id") @db.ObjectId
+  name       String?
+  prefix     String?
+  hash       String?
+  source     String?
+  active     Boolean   @default(true)
+  lastUsedAt DateTime?
+  createdAt  DateTime?
+}
+
+type FormField {
+  key      String
+  label    String
+  type     String   @default("text")
+  required Boolean  @default(false)
+  options  String[]
+  section  String?
+}
+
+type FormProgram {
+  id     String? @map("_id") @db.ObjectId
+  level  String?
+  course String?
+  fee    Float   @default(0)
+  active Boolean @default(true)
+}
+
+type ApplicantFile {
+  name  String?
+  path  String?
+  size  Int?
+  label String?
+}
+
+type ApplicationPayment {
+  status    String    @default("none")
+  orderId   String?
+  txnId     String?
+  receiptNo String?
+  mode      String?
+  paidAt    DateTime?
+}
+
+model Lead {
+  id             String    @id @default(auto()) @map("_id") @db.ObjectId
+  name           String    @default("Applicant")
+  email          String?
+  phone          String?
+  phoneKey       String?
+  country        String?   @default("India")
+  state          String?
+  city           String?
+  level          String?
+  course         String?
+  source         String    @default("Direct")
+  medium         String?
+  campaign       String?
+  landingPage    String?
+  formName       String?
+  ownerId        String?   @map("owner") @db.ObjectId
+  stage          String    @default("Untouched")
+  subStage       String    @default("NA")
+  remark         String?
+  nextFollowUp   DateTime?
+  firstContactAt DateTime?
+  lastActivityAt DateTime?
+  enquiries      Int       @default(1)
+  lastEnquiryAt  DateTime?
+  applicationId  String?   @map("application") @db.ObjectId
+  payment        String    @default("none")
+  extra          Json?
+  escalatedAt    DateTime?
+  createdById    String?   @map("createdBy") @db.ObjectId
+  deletedAt      DateTime?
+  deletedById    String?   @map("deletedBy") @db.ObjectId
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([phoneKey])
+  @@index([email])
+  @@index([ownerId, stage])
+  @@index([source])
+  @@index([createdAt(sort: Desc)])
+  @@map("leads")
+}
+
+model LeadActivity {
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  leadId     String    @map("lead") @db.ObjectId
+  type       String
+  title      String
+  body       String?
+  meta       Json?
+  userId     String?   @map("user") @db.ObjectId
+  dueAt      DateTime?
+  doneAt     DateTime?
+  outcome    String?
+  remindedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([leadId, createdAt(sort: Desc)])
+  @@index([type, doneAt, dueAt])
+  @@map("leadactivities")
+}
+
+model LeadView {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  name      String
+  userId    String   @map("user") @db.ObjectId
+  shared    Boolean  @default(false)
+  filters   Json?
+  columns   String[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("leadviews")
+}
+
+model LeadConfig {
+  id             String          @id @default(auto()) @map("_id") @db.ObjectId
+  key            String          @unique @default("main")
+  owners         LeadOwnerSlot[]
+  cursor         Int             @default(0)
+  rules          LeadRule[]
+  ruleCursors    Json?
+  stages         LeadStage[]
+  sources        String[]
+  untouchedHours Float           @default(2)
+  noActivityDays Float           @default(5)
+  emails         LeadEmails?
+  apiKeys        LeadApiKey[]
+  formTitle      String?
+  formIntro      String?
+  formOpen       Boolean         @default(true)
+  formFields     FormField[]
+  requiredDocs   String[]
+  programs       FormProgram[]
+  defaultFee     Float           @default(500)
+  appSeq         Int             @default(0)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@map("leadconfigs")
+}
+
+model Application {
+  id            String              @id @default(auto()) @map("_id") @db.ObjectId
+  applicationNo String?             @unique
+  token         String              @unique
+  leadId        String?             @map("lead") @db.ObjectId
+  name          String
+  email         String
+  phone         String
+  level         String?
+  course        String?
+  answers       Json?
+  documents     ApplicantFile[]
+  status        String              @default("draft")
+  submittedAt   DateTime?
+  reviewRemarks String?
+  reviewedById  String?             @map("reviewedBy") @db.ObjectId
+  reviewedAt    DateTime?
+  fee           Float               @default(0)
+  payment       ApplicationPayment?
+  deletedAt     DateTime?
+  deletedById   String?             @map("deletedBy") @db.ObjectId
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@index([leadId])
+  @@index([status])
+  @@map("applications")
+}
+
+model Folder {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  parentId    String?   @map("parent") @db.ObjectId
+  leadId      String?   @map("lead") @db.ObjectId
+  createdById String?   @map("createdBy") @db.ObjectId
+  deletedAt   DateTime?
+  deletedById String?   @map("deletedBy") @db.ObjectId
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([parentId])
+  @@index([leadId])
+  @@map("folders")
+}
+
+model DocFile {
+  id           String    @id @default(auto()) @map("_id") @db.ObjectId
+  folderId     String    @map("folder") @db.ObjectId
+  name         String
+  path         String
+  size         Int?
+  source       String    @default("upload")
+  uploadedById String?   @map("uploadedBy") @db.ObjectId
+  deletedAt    DateTime?
+  deletedById  String?   @map("deletedBy") @db.ObjectId
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([folderId])
+  @@map("docfiles")
+}
+
+model DocTemplate {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  title       String?
+  body        String
+  deletedAt   DateTime?
+  deletedById String?   @map("deletedBy") @db.ObjectId
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("doctemplates")
+}
