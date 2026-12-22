@@ -9,13 +9,13 @@ import { Button } from '../../components/ui';
 /* ---------- what each activity means on the timeline ---------- */
 
 const ICON = {
-  created: UserPlus, reenquiry: RefreshCcw, assigned: UserCheck, stage: ArrowRightLeft, note: StickyNote, call: PhoneCall, email: Mail,
+  account: UserPlus, verification: CheckCircle2, created: UserPlus, reenquiry: RefreshCcw, assigned: UserCheck, stage: ArrowRightLeft, note: StickyNote, call: PhoneCall, email: Mail,
   sms: MessageSquare, whatsapp: MessageCircle, followup: CalendarClock, edit: PencilLine, application: FileText, payment: CreditCard, document: FolderUp,
 };
 
 /** "Select Action" groups on the timeline. */
 export const ACTION_GROUPS: { value: string; label: string; types: string[] }[] = [
-  { value: 'registration', label: 'Registration', types: ['created', 'reenquiry'] },
+  { value: 'registration', label: 'Registration', types: ['created', 'reenquiry', 'account', 'verification'] },
   { value: 'communicate', label: 'Communicate', types: ['email', 'sms', 'whatsapp'] },
   { value: 'calls', label: 'Calls', types: ['call'] },
   { value: 'reallocate', label: 'Reallocate', types: ['assigned'] },
@@ -33,10 +33,11 @@ export const COMM_TYPES = ['email', 'sms', 'whatsapp'];
  */
 export function points(a: any): number {
   switch (a.type) {
-    case 'created': return 5;
+    case 'account': return a.meta?.request ? 0 : 5;
+    case 'created': return a.meta?.portal ? 1 : 5;
     case 'reenquiry': return 3;
     case 'call': return a.meta?.outcome === 'Connected' ? 2 : 0;
-    case 'email': case 'sms': case 'whatsapp': return a.meta?.status === 'failed' ? 0 : 1;
+    case 'email': case 'sms': case 'whatsapp': return ['failed', 'preview'].includes(a.meta?.status) ? 0 : 1;
     case 'application':
       if (/submitted/i.test(a.title)) return 10;
       if (/started/i.test(a.title)) return 10;
@@ -66,6 +67,8 @@ function sentence(a: any, lead: any): ReactNode {
   const who = a.user?.name;
   const name = lead.name;
   const m = a.meta || {};
+  if (m.portal && a.type === 'created') return <>{name} registered via API through <B>{lead.source}</B> with campaign <B>{m.campaign}</B>.</>;
+  if (m.portal) return <><B>{a.title}</B> {m.status === 'preview' ? 'saved as a local preview for' : m.status === 'failed' ? 'could not be sent to' : 'sent to'} <B>{m.to}</B>.</>;
   switch (a.type) {
     case 'created':
       return <>{name} registered via lead origin: <B>{lead.medium || 'direct'}</B>, through Channel/Publisher: <B>{lead.source}</B>{lead.campaign && <> with Campaign Name: <B>{lead.campaign}</B></>}{who && <> (added by {who})</>}.</>;

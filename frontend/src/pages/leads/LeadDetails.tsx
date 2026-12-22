@@ -117,6 +117,11 @@ export default function LeadDetails() {
   const { config } = useLeadConfig();
   const { data, loading, error, reload } = useFetch<any>(`/leads/${id}`);
   const [tab, setTab] = useState('timeline');
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden && tab === 'timeline') reload(); };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [tab, reload]);
   const [actFilter, setActFilter] = useState('');
   const [range, setRange] = useState({ from: '', to: '', range: '' });
   const [commRange, setCommRange] = useState({ from: '', to: '', range: '' });
@@ -164,7 +169,14 @@ export default function LeadDetails() {
 
   // Where the student is in the admission journey
   const appStatus = app?.status;
-  const steps: [string, boolean][] = [
+  const portal = data.portal;
+  const verified = !!portal?.emailVerified;
+  const check = (value: unknown) => portal && <span className={value ? 'text-emerald-600' : 'text-red-600'} title={value ? 'Verified' : 'Unverified'}>{value ? '\u2713' : '\u00d7'}</span>;
+  const steps: [string, boolean][] = portal ? [
+    ['Unverified', !verified], ['Verified', verified], ['Application Started', !!app],
+    ['Payment Approved', app?.payment?.status === 'paid' || lead.payment === 'paid'],
+    ['Application Submitted', !!app?.submittedAt],
+  ] : [
     ['Registered', true],
     ['Contacted', !!lead.firstContactAt],
     ['Application Started', !!app],
@@ -265,7 +277,7 @@ export default function LeadDetails() {
               </div>
             </div>
             <div className="mt-3 space-y-1 text-[14px]">
-              {lead.email && <p className="flex items-center gap-2 break-all"><Mail size={14} className="shrink-0 text-ink-soft" />{lead.email}</p>}
+              {lead.email && <p className="flex items-center gap-2 break-all"><Mail size={14} className="shrink-0 text-ink-soft" />{lead.email}{check(portal?.emailVerified)}</p>}
               {lead.phone && <p className="flex items-center gap-2"><MessageCircle size={14} className="shrink-0 text-emerald-600" /><a href={`tel:${lead.phone}`} className="hover:underline">{lead.phone}</a>
                 <button type="button" onClick={() => navigator.clipboard?.writeText(lead.phone).then(() => toast('Mobile number copied'))} className="text-ink-faint hover:text-ink" aria-label="Copy mobile"><Copy size={13} /></button></p>}
             </div>

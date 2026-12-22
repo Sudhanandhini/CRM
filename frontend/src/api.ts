@@ -3,6 +3,11 @@ import axios from 'axios';
 const api = axios.create({ baseURL: `${import.meta.env.VITE_API_URL || ''}/api` });
 
 api.interceptors.request.use((cfg) => {
+  if (cfg.url?.startsWith('/public/apply/')) {
+    const session = sessionStorage.getItem('studentSession');
+    if (session) cfg.headers['x-student-session'] = session;
+    return cfg;
+  }
   const t = localStorage.getItem('vq_token');
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
   return cfg;

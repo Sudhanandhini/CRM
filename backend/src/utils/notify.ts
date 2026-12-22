@@ -14,14 +14,32 @@ function mailer() {
 }
 
 /** `attachments`: [{ filename, path }] (e.g. a document from a lead's need folder). Returns false when email is not set up. */
-export async function sendEmail(to: string | undefined, subject: string, text: string, attachments?: { filename: string; path: string }[]) {
+export async function sendEmail(to: string | undefined, subject: string, text: string, attachments?: { filename: string; path: string }[], html?: string) {
   const t = mailer();
   if (!t || !to) return false;
-  await t.sendMail({ from: process.env.SMTP_FROM, to, subject, text, ...(attachments?.length && { attachments }) });
+  await t.sendMail({ from: process.env.SMTP_FROM, to, subject, text, html, ...(attachments?.length && { attachments }) });
   return true;
 }
 
 export const emailEnabled = () => !!process.env.SMTP_HOST;
+
+// Keep the student sender separate from staff notifications and bulk CRM emails.
+export const studentEmailEnabled = () => !!process.env.STUDENT_GMAIL_USER || emailEnabled();
+export async function sendStudentEmail(to: string, subject: string, text: string, html?: string) {
+  const user = process.env.STUDENT_GMAIL_USER;
+  if (!user) return sendEmail(to, subject, text, undefined, html);
+  const pass = process.env.STUDENT_GMAIL_PASS;
+  if (!pass || !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(to)) return false;
+  const gmail = nodemailer.createTransport({
+    host: 'smtp.gmail.com', port: 465, secure: true, auth: { user, pass },
+    connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000,
+  });
+  const result = await gmail.sendMail({
+    from: { name: process.env.STUDENT_INSTITUTION || 'Mithila Institute of Management', address: user },
+    to: { name: '', address: to }, subject, text, html,
+  });
+  return result.accepted.length === 1;
+}
 
 export async function sendSms(to: string | undefined, message: string) {
   if (!to) return false;

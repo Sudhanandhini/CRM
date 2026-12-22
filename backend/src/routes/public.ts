@@ -21,6 +21,19 @@ import {
  *  - website enquiry form, Lead API (API key), Facebook / Google lead webhooks
  *  - Form Desk: a student starts an application, fills it in with the secret link, uploads documents and pays.
  */
+import Student from '../models/Student.js';
+import { matches, sessionQuery, verified } from '../utils/student.js';
+import { phoneKey } from '../models/Lead.js';
+
+function programme(data: AnyDoc) {
+  const portal = /^https:\/\/www\.mithilaiom\.edu\.in\/programs\/(mba|bba|bca|mca)$/.test(data.landingPage || '');
+  if (portal && (!data.name || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(data.email || '') ||
+      !/^[6-9]\d{9}$/.test(data.phone || '') || data.extra?.consent !== 'true')) {
+    throw new HttpError(400, 'Name, valid email, mobile and consent are required');
+  }
+  return { portal };
+}
+
 const r = Router();
 const INSTITUTION = () => process.env.INSTITUTION_NAME || 'Vidyqora';
 
@@ -30,7 +43,7 @@ r.post('/enquiry', ah(async (req, res) => {
   if (req.body.company_website) return res.json({ ok: true }); // honeypot: bots fill hidden fields
   const data = mapPayload(req.body);
   if (!data.name) throw new HttpError(400, 'Enter your name');
-  const { lead } = await captureLead({ source: 'Website', medium: 'organic', landingPage: req.get('referer'), ...data });
+  const { lead } = await captureLead({ source: 'Website', medium: 'organic', landingPage: req.get('referer'), ...data }, programme(data));
   res.status(201).json({ ok: true, id: lead._id });
 }));
 
@@ -45,7 +58,7 @@ r.post('/leads', ah(async (req, res) => {
   k.lastUsedAt = new Date();
   await cfg.save();
   const data = mapPayload(req.body);
-  const { lead, duplicate } = await captureLead({ source: k.source || 'API', medium: 'api', ...data });
+  const { lead, duplicate } = await captureLead({ source: k.source || 'API', medium: 'api', ...data }, programme(data));
   const owner = lead.owner ? await User.findById(lead.owner).select('name').lean<AnyDoc>() : null;
   res.status(duplicate ? 200 : 201).json({ id: lead._id, duplicate, owner: owner?.name || null, stage: lead.stage });
 }));
@@ -124,6 +137,8 @@ r.post('/apply', ah(async (req, res) => {
   if (!name?.trim() || !email?.trim() || !phone?.trim()) throw new HttpError(400, 'Enter your name, email and mobile number');
   if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email.trim())) throw new HttpError(400, 'Enter a valid email address');
   if (String(phone).replace(/\D/g, '').length < 10) throw new HttpError(400, 'Enter a valid mobile number');
+  if (await Student.exists({ $or: [{ email: email.trim().toLowerCase() }, { phone: phoneKey(phone) }] }))
+    throw new HttpError(403, 'Please sign in at /student and verify your email to apply');
   const { lead } = await captureLead({ name, email, phone, level, course, source: req.body.source || 'Website', medium: req.body.medium || 'form desk', campaign: req.body.campaign });
 
   if (lead.application) {
@@ -146,8 +161,22 @@ r.post('/apply', ah(async (req, res) => {
   res.status(201).json({ token });
 }));
 
-const view = async (app: AnyDoc) => ({ application: (({ token, lead, reviewedBy, ...o }) => o)(app.toObject()), form: await formConfig() });
-const editable = (app: AnyDoc) => { if (!['draft', 'correction'].includes(app.status)) throw new HttpError(400, 'This application has been submitted and can no longer be changed'); };
+const view = async (app: AnyDoc) => ({ portal: !!await Student.exists({ lead: app.lead }), application: (({ token, lead, reviewedBy, ...o }) => o)(app.toObject()), form: await formConfig() });
+const editable = (app: AnyDoc) => { if (app.awaitingPayment || !['draft', 'correction'].includes(app.status)) throw new HttpError(400, 'This application has been submitted and can no longer be changed'); };
+
+r.use('/apply/:token', ah(async (req, res, next) => {
+  const app = await byToken(req.params.token);
+  const student = await Student.findOne({ lead: app.lead });
+  if (student) {
+    res.locals.portal = true;
+    const lead = await Lead.findById(app.lead);
+    if (!lead || !matches(student, lead) || !verified(student) || !await Student.exists({ _id: student._id, ...sessionQuery(req.get('x-student-session')) }))
+      throw new HttpError(403, 'Sign in at /student to continue');
+    if (req.method === 'PUT' && req.body.phone !== undefined && req.body.phone !== student.phone)
+      throw new HttpError(400, 'Use your registered mobile number');
+  }
+  next();
+}));
 
 r.get('/apply/:token', ah(async (req, res) => res.json(await view(await byToken(req.params.token)))));
 
@@ -223,9 +252,21 @@ r.post('/apply/:token/submit', ah(async (req, res) => {
 
   const wasCorrection = app.status === 'correction';
   if (!app.applicationNo) app.applicationNo = await nextApplicationNo();
+  app.fee = await feeFor(app.level, app.course);
+  if (res.locals.portal && app.status === 'draft' && app.fee > 0 && app.payment.status !== 'paid') {
+    app.awaitingPayment = true;
+    app.payment.status = 'pending';
+    await app.save();
+    const lead = await Lead.findById(app.lead);
+    if (lead) {
+      lead.payment = 'pending';
+      await lead.save();
+      await logActivity(lead, 'application', 'Application completed, awaiting payment');
+    }
+    return res.json(await view(app));
+  }
   app.status = 'submitted';
   app.submittedAt = new Date();
-  app.fee = await feeFor(app.level, app.course);
   if (app.payment?.status !== 'paid') app.payment = { ...(app.payment?.toObject?.() || {}), status: app.fee > 0 ? 'pending' : 'none' };
   await app.save();
   await fileApplicantDocs(app);
@@ -250,7 +291,7 @@ r.post('/apply/:token/submit', ah(async (req, res) => {
 
 r.post('/apply/:token/pay', ah(async (req, res) => {
   const app = await byToken(req.params.token);
-  if (app.status === 'draft' || app.status === 'correction') throw new HttpError(400, 'Submit the application before paying');
+  if ((app.status === 'draft' && !app.awaitingPayment) || app.status === 'correction') throw new HttpError(400, 'Submit the application before paying');
   if (app.payment?.status === 'paid') throw new HttpError(400, 'The fee is already paid');
   if (!(app.fee > 0)) throw new HttpError(400, 'No fee is due for this application');
   if (razorpayOn()) {
@@ -265,14 +306,15 @@ r.post('/apply/:token/pay', ah(async (req, res) => {
 }));
 
 r.post('/apply/:token/pay/verify', ah(async (req, res) => {
-  const app = await byToken(req.params.token);
+  let app: AnyDoc = await byToken(req.params.token);
   if (app.payment?.status === 'paid') return res.json(await view(app));
+  if (!app.applicationNo || !(app.fee > 0) || (app.status === 'draft' && !app.awaitingPayment)) throw new HttpError(400, 'Complete the form before paying');
   if (razorpayOn()) {
     const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body;
     if (orderId !== app.payment?.orderId || !verifyCheckout(orderId, paymentId, signature)) throw new HttpError(400, 'Payment could not be verified. If money was deducted, it will be confirmed automatically or refunded');
-    await markPaid(app, { txnId: paymentId, orderId, mode: 'Razorpay', token: req.params.token });
+    app = await markPaid(app, { txnId: paymentId, orderId, mode: 'Razorpay', token: req.params.token });
   } else if (testPaymentsAllowed() && req.body.test) {
-    await markPaid(app, { txnId: `TEST${crypto.randomBytes(4).toString('hex').toUpperCase()}`, mode: 'Test payment', token: req.params.token });
+    app = await markPaid(app, { txnId: `TEST${crypto.randomBytes(4).toString('hex').toUpperCase()}`, mode: 'Test payment', token: req.params.token });
   } else throw new HttpError(400, 'Payment could not be verified');
   res.json(await view(app));
 }));

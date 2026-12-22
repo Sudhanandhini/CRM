@@ -84,8 +84,8 @@ r.post('/:id/record-payment', allow('admin', 'accounts'), ah(async (req, res) =>
   const a = await Application.findById(req.params.id);
   if (!a) throw new HttpError(404, 'Application not found');
   if (a.payment?.status === 'paid') throw new HttpError(400, 'The fee is already paid');
-  await markPaid(a, { txnId: req.body.reference, mode: req.body.mode || 'Cash' });
-  res.json(a);
+  if (a.status === 'draft' && !a.awaitingPayment) throw new HttpError(400, 'The application is incomplete');
+  res.json(await markPaid(a, { txnId: req.body.reference, mode: req.body.mode || 'Cash' }));
 }));
 
 r.delete('/:id', allow('admin'), ah(async (req, res) => {

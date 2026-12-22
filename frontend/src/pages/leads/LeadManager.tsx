@@ -181,9 +181,18 @@ export default function LeadManager() {
   syncRef.current = sync; // the timer always calls the latest version (current filters)
   const selRef = useRef(0);
   selRef.current = selected.size;
+  const canResumeSync = useRef(false);
+  canResumeSync.current = !selected.size && !loading && !loadingMore && more.page === 1;
   useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState === 'visible' && canResumeSync.current) syncRef.current();
+    };
+    document.addEventListener('visibilitychange', onReturn);
     const t = setInterval(() => { if (document.visibilityState === 'visible' && !selRef.current) syncRef.current(); }, AUTO_SYNC_MS);
-    return () => clearInterval(t);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
   }, []);
 
   const setFilter = (k: string, v: string) => setFilters({ ...filters, [k]: v });

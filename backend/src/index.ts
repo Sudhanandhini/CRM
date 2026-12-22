@@ -20,6 +20,7 @@ import permissions from './routes/permissions.js';
 import leads from './routes/leads.js';
 import applications from './routes/applications.js';
 import documents from './routes/documents.js';
+import student from './routes/student.js';
 import publicRoutes from './routes/public.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -43,6 +44,7 @@ app.use('/api/auth', auth);
 app.use('/api/public/enquiry', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, message: { message: 'Too many enquiries from this network. Please try again later.' } }));
 app.use('/api/public/apply', rateLimit({ windowMs: 15 * 60 * 1000, limit: 300 }));
 app.use('/api/public/leads', rateLimit({ windowMs: 60 * 1000, limit: 120 }));
+app.use('/api/student', student);
 app.use('/api/public', publicRoutes);
 app.use('/api/users', protect, grant('users'), users);
 app.use('/api/notifications', protect, notifications);

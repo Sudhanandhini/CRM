@@ -249,6 +249,31 @@ model LeadConfig {
   @@map("leadconfigs")
 }
 
+model Student {
+  id             String    @id @default(auto()) @map("_id") @db.ObjectId
+  leadId         String    @unique @map("lead") @db.ObjectId
+  email          String    @unique
+  phone          String    @unique
+  password       String
+  passwordOrderTag String?
+  temporaryUntil DateTime?
+  session        String?
+  sessionUntil   DateTime?
+  emailVerified  DateTime?
+  phoneVerified  DateTime?
+  emailCode      Json?
+  phoneCode      Json?
+  alternate      String?
+  qualification  String?
+  starting       DateTime?
+  lastReset      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([session])
+  @@map("students")
+}
+
 model Application {
   id            String              @id @default(auto()) @map("_id") @db.ObjectId
   applicationNo String?             @unique
@@ -263,6 +288,7 @@ model Application {
   documents     ApplicantFile[]
   status        String              @default("draft")
   submittedAt   DateTime?
+  awaitingPayment Boolean?
   reviewRemarks String?
   reviewedById  String?             @map("reviewedBy") @db.ObjectId
   reviewedAt    DateTime?

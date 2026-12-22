@@ -60,7 +60,7 @@ export const pickLead = (b: AnyDoc) => Object.fromEntries(LEAD_FIELDS.filter((k)
 export async function logActivity(lead: AnyDoc, type: string, title: string, extra: AnyDoc = {}) {
   const a = await LeadActivity.create({ lead: lead._id, type, title, ...extra });
   const set: AnyDoc = { lastActivityAt: new Date() };
-  if (['call', 'email', 'sms', 'whatsapp'].includes(type) && !lead.firstContactAt) set.firstContactAt = new Date();
+  if (!extra.meta?.portal && ['call', 'email', 'sms', 'whatsapp'].includes(type) && !lead.firstContactAt) set.firstContactAt = new Date();
   await Lead.updateOne({ _id: lead._id }, set);
   Object.assign(lead, set);
   return a;
@@ -121,14 +121,14 @@ export async function tellOwner(owner: AnyDoc, leads: AnyDoc[]) {
 
 /* ---------- capture (all sources go through here) ---------- */
 
-export interface CaptureOptions { by?: any; owner?: any; notify?: boolean; welcome?: boolean }
+export interface CaptureOptions { by?: any; owner?: any; notify?: boolean; welcome?: boolean; portal?: boolean }
 
 /**
  * Creates a lead, or updates the existing one when the phone or email is already known.
  * A duplicate keeps its owner, counts as a re-enquiry on its timeline and the owner is told.
  * New leads are assigned automatically unless `owner` is given.
  */
-export async function captureLead(input: AnyDoc, { by, owner, notify = true, welcome = true }: CaptureOptions = {}) {
+export async function captureLead(input: AnyDoc, { by, owner, notify = true, welcome = true, portal = false }: CaptureOptions = {}) {
   const data = pickLead(input);
   if (data.email) data.email = String(data.email).trim().toLowerCase();
   const key = phoneKey(data.phone);
@@ -146,16 +146,18 @@ export async function captureLead(input: AnyDoc, { by, owner, notify = true, wel
     await existing.save();
     await logActivity(existing, 'reenquiry', `Enquired again via ${data.source || 'Direct'}`, { user: by, body: [data.campaign, data.course, data.remark].filter(Boolean).join(' | ') || undefined });
     if (existing.owner && notify) await notifyUsers([existing.owner], { title: `Re-enquiry: ${existing.name}`, body: `Came again via ${data.source || 'Direct'}`, link: `/leads/${existing._id}` });
+    if (portal) await (await import('./student.js')).registerStudent(existing, data);
     return { lead: existing, duplicate: true };
   }
 
   const lead = await Lead.create({ ...data, createdBy: by });
-  await logActivity(lead, 'created', `Lead created from ${lead.source}`, { user: by, body: [lead.campaign, lead.remark].filter(Boolean).join(' | ') || undefined });
+  if (portal) await (await import('./student.js')).registerStudent(lead, data);
+  else await logActivity(lead, 'created', `Lead created from ${lead.source}`, { user: by, body: [lead.campaign, lead.remark].filter(Boolean).join(' | ') || undefined });
   const ownerId = owner || (await nextOwner(lead));
   if (ownerId) await assignLead(lead, ownerId, { by, auto: !owner, notify });
 
   const cfg = await LeadConfig.getMain();
-  if (welcome && cfg.emails?.welcome && lead.email) {
+  if (!portal && welcome && cfg.emails?.welcome && lead.email) {
     const ok = await sendEmail(lead.email, `Thank you for your enquiry - ${INSTITUTION()}`,
       `Dear ${lead.name},\n\nThank you for your interest${lead.course ? ` in ${lead.course}` : ''} at ${INSTITUTION()}. Our admission counsellor will contact you shortly.\n\nRegards,\nAdmissions Team\n${INSTITUTION()}`).catch(() => false);
     if (ok) await logActivity(lead, 'email', 'Welcome email sent', { meta: { to: lead.email, status: 'sent', auto: true } });

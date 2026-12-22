@@ -12,6 +12,8 @@ import { trashRoutes } from '../utils/softDelete.js';
 import { sendEmail, sendSms, emailEnabled } from '../utils/notify.js';
 import { sendExcel, fmtDate } from '../utils/excel.js';
 import { captureLead, assignLead, nextOwner, tellOwner, logActivity, pickLead, mapPayload, fieldFor, istDay, newApiKey, hashKey, appUrl } from '../utils/leads.js';
+import Student from '../models/Student.js';
+import { matches } from '../utils/student.js';
 import { openApplicationFor } from '../utils/applications.js';
 import { MANAGERS } from '../utils/permissions.js';
 
@@ -415,7 +417,9 @@ r.get('/:id', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
     LeadActivity.find({ lead: lead._id }).sort({ createdAt: -1 }).limit(500).populate('user', 'name').lean(),
     lead.application ? Application.findById(lead.application).select('applicationNo status fee payment submittedAt course level documents createdAt').lean() : null,
   ]);
-  res.json({ lead, activities, application });
+  const student = await Student.findOne({ lead: lead._id });
+  const portal = student && matches(student, lead) ? { emailVerified: student.emailVerified } : null;
+  res.json({ lead, activities, application, portal });
 }));
 
 const EDITABLE = ['name', 'email', 'phone', 'country', 'state', 'city', 'level', 'course', 'source', 'medium', 'campaign', 'remark'];
@@ -525,6 +529,12 @@ r.post('/:id/sms', allow('admin', 'manager', 'counsellor'), ah(async (req, res) 
 // Form Desk link: creates (or reuses) the lead's application and emails the link.
 r.post('/:id/application-link', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
   const lead = await leadFor(req, req.params.id);
+  if (await Student.exists({ lead: lead._id })) {
+    const link = appUrl() + '/student';
+    const emailed = await sendEmail(lead.email, 'Continue your application', 'Sign in to your student portal: ' + link).catch(() => false);
+    await logActivity(lead, 'application', emailed ? 'Student portal link emailed' : 'Student portal link copied', { user: req.user._id });
+    return res.json({ link, emailed });
+  }
   const { application, token, created } = await openApplicationFor(lead);
   const link = `${appUrl()}/apply/${token}`;
   let emailed = false;

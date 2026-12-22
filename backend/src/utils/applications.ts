@@ -109,19 +109,33 @@ export async function markPaid(app: AnyDoc, { txnId, mode, orderId, token }: { t
   if (app.payment?.status === 'paid') return app;
   app.payment = { ...(app.payment?.toObject?.() || app.payment || {}), status: 'paid', txnId, mode: mode || 'Online', orderId: orderId || app.payment?.orderId,
     paidAt: new Date(), receiptNo: `RCPT-${Date.now().toString().slice(-8)}` };
-  await app.save();
+  const finalize = !!app.awaitingPayment;
+  const changes = finalize ? { awaitingPayment: false, submittedAt: new Date(), status: 'submitted' } : {};
+  const paid = await Application.findOneAndUpdate({ _id: app._id, 'payment.status': { $ne: 'paid' } },
+    { $set: { payment: app.payment.toObject(), ...changes } }, { new: true });
+  if (!paid) return Application.findById(app._id).orFail();
+  app = paid;
   const lead = app.lead ? await Lead.findById(app.lead) : null;
   if (lead) {
     Object.assign(lead, { payment: 'paid', stage: 'Submitted', subStage: 'Payment Done' });
     await lead.save();
     await logActivity(lead, 'payment', `Application fee paid: Rs. ${Number(app.fee).toLocaleString('en-IN')}`, { body: `Receipt ${app.payment.receiptNo}, transaction ${txnId || '-'}`, meta: { amount: app.fee, txnId, receiptNo: app.payment.receiptNo } });
+    if (finalize) {
+      await logActivity(lead, 'application', 'Application submitted: ' + app.applicationNo, { meta: { applicationNo: app.applicationNo } });
+      if (lead.owner) await notifyUsers([lead.owner], { title: 'Application submitted: ' + lead.name, body: app.applicationNo, link: '/leads/' + lead._id });
+    }
     if (lead.owner) await notifyUsers([lead.owner], { title: `Fee paid: ${lead.name}`, body: `${app.applicationNo} | Rs. ${Number(app.fee).toLocaleString('en-IN')}`, link: `/leads/${lead._id}` });
   }
+  if (finalize) await fileApplicantDocs(app);
   const cfg = await LeadConfig.getMain();
+  if (finalize && cfg.emails?.applied) {
+    await sendEmail(app.email, 'Application received - ' + app.applicationNo,
+      'Dear ' + app.name + ', your application ' + app.applicationNo + ' has been submitted. Sign in at ' + appUrl() + '/student').catch(() => false);
+  }
   if (cfg.emails?.paid) {
     const inst = process.env.INSTITUTION_NAME || 'Vidyqora';
     await sendEmail(app.email, `Payment received - ${app.applicationNo}`,
-      `Dear ${app.name},\n\nWe have received your application fee.\n\nApplication: ${app.applicationNo}\nAmount: Rs. ${Number(app.fee).toLocaleString('en-IN')}\nReceipt: ${app.payment.receiptNo}\nTransaction: ${txnId || '-'}\n\nView your application: ${token ? `${appUrl()}/apply/${token}` : appUrl()}\n\nRegards,\nAdmissions Team\n${inst}`).catch(() => false);
+      `Dear ${app.name},\n\nWe have received your application fee.\n\nApplication: ${app.applicationNo}\nAmount: Rs. ${Number(app.fee).toLocaleString('en-IN')}\nReceipt: ${app.payment.receiptNo}\nTransaction: ${txnId || '-'}\n\nView your application: ${finalize ? appUrl() + '/student' : token ? `${appUrl()}/apply/${token}` : appUrl()}\n\nRegards,\nAdmissions Team\n${inst}`).catch(() => false);
     const accounts = await User.find({ role: { $in: ['admin', 'accounts'] }, active: true }).select('_id').lean();
     await notifyUsers(accounts.map((a) => a._id), { title: `Application fee received: ${app.name}`, body: `${app.applicationNo} | Rs. ${Number(app.fee).toLocaleString('en-IN')}`, link: '/formdesk' });
   }

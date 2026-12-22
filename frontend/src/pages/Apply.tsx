@@ -16,6 +16,7 @@ function Shell({ institution, wide, children }: { institution?: string; wide?: b
       <header className="border-b-[3px] border-sand bg-primary">
         <div className={`mx-auto flex ${w} items-center justify-between px-4 py-4`}>
           <span className="font-serif text-lg font-semibold text-white">{institution || 'Admissions'}</span>
+          {sessionStorage.getItem('studentSession') && <a className="text-sm text-white underline" href="/student">My profile</a>}
           <span className="text-xs text-primary-200">Powered by <Wordmark light /></span>
         </div>
       </header>
@@ -79,7 +80,7 @@ export default function Apply() {
     return out;
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (error) return <Shell><div className="panel p-6"><h1 className="text-xl font-semibold">Link not valid</h1><p className="mt-2 text-ink-soft">{error}</p><a href="/apply" className="mt-4 inline-block text-primary-500 underline">Start a new application</a></div></Shell>;
+  if (error) return <Shell><div className="panel p-6"><h1 className="text-xl font-semibold">Link not valid</h1><p className="mt-2 text-ink-soft">{error}</p><a href="/student" className="mt-4 inline-block text-primary-500 underline">Sign in to the student portal</a></div></Shell>;
   if (!data) return <Shell><Loading /></Shell>;
   const { application: app, form } = data;
   if (!token && !form.open) return <Shell institution={form.institution}><h1 className="text-[26px] font-semibold">{form.title}</h1><p className="mt-6 rounded-md bg-amber-50 px-4 py-3 text-amber-800">Applications are closed at the moment. Please check back later.</p></Shell>;
@@ -91,7 +92,8 @@ export default function Apply() {
       </div>
     </Shell>
   );
-  const editable = ['draft', 'correction'].includes(app.status);
+  const editable = !app.awaitingPayment && ['draft', 'correction'].includes(app.status);
+  const paymentFirst = data.portal && app.status === 'draft' && app.fee > 0 && app.payment?.status !== 'paid';
   const has = (k: string) => fields.some((f) => f.key === k);
 
   // Reserved keys: phone is the applicant's mobile, email is fixed, first / middle / last name make up the name.
@@ -153,7 +155,7 @@ export default function Apply() {
   const submit = async () => {
     if (!(await save())) return;
     setBusy('submit');
-    try { load((await api.post(`${url}/submit`)).data); toast('Application submitted'); window.scrollTo(0, 0); } catch (e) { errMsg(e); } finally { setBusy(''); }
+    try { const result = (await api.post(`${url}/submit`)).data; load(result); toast(result.application.awaitingPayment ? 'Complete payment to submit your application' : 'Application submitted'); window.scrollTo(0, 0); } catch (e) { errMsg(e); } finally { setBusy(''); }
   };
   const pay = async () => {
     setBusy('pay');
@@ -191,13 +193,13 @@ export default function Apply() {
             <CheckCircle2 className="mt-1 shrink-0 text-emerald-600" />
             <div>
               <h1 className="text-[24px] font-semibold">Application {app.applicationNo}</h1>
-              <p className="text-ink-soft">{app.name} · {[app.level, app.course].filter(Boolean).join(' ')} · submitted {fmtDateTime(app.submittedAt)}</p>
+              <p className="text-ink-soft">{app.name} · {[app.level, app.course].filter(Boolean).join(' ')} · {app.awaitingPayment ? 'Payment required to submit' : 'submitted ' + fmtDateTime(app.submittedAt)}</p>
             </div>
           </div>
           <div className="mt-6 grid gap-3 sm:grid-cols-2">
             <div className="rounded-md border border-primary-100 p-4">
               <p className="text-sm text-ink-soft">Application status</p>
-              <p className="mt-1 text-lg font-semibold text-primary">{{ submitted: 'Under review', approved: 'Approved', rejected: 'Not approved' }[app.status] || app.status}</p>
+              <p className="mt-1 text-lg font-semibold text-primary">{app.awaitingPayment ? 'Awaiting payment' : { submitted: 'Under review', approved: 'Approved', rejected: 'Not approved' }[app.status] || app.status}</p>
               {app.reviewRemarks && <p className="mt-1 text-sm text-ink-soft">{app.reviewRemarks}</p>}
             </div>
             <div className="rounded-md border border-primary-100 p-4">
@@ -254,8 +256,8 @@ export default function Apply() {
   const control = (f: FormField) => {
     const v = getV(f.key) ?? '';
     const set = (x) => setV(f.key, x);
-    const lockEmail = f.key === 'email' && !!token;
-    const common = { required: f.required, placeholder: f.placeholder, 'aria-label': f.label, disabled: lockEmail, title: lockEmail ? 'Contact the office to change your email' : undefined };
+    const lockEmail = !!token && (f.key === 'email' || (f.key === 'phone' && data.portal));
+    const common = { required: f.required, placeholder: f.placeholder, 'aria-label': f.label, disabled: lockEmail, title: lockEmail ? 'Contact the office to change verified details' : undefined };
     switch (f.type) {
       case 'textarea': return <Textarea rows={3} {...common} value={v} onChange={(e) => set(e.target.value)} />;
       case 'select': return <Select {...common} value={v} placeholder={f.placeholder || 'Select an option'} onChange={(e) => set(e.target.value)} options={f.options || []} />;
@@ -332,7 +334,7 @@ export default function Apply() {
               </label>
               {/* Forms without the name / mobile / email fields still ask for them here */}
               {!has('firstName') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Full name<span className="text-red-600"> *</span></span><Input required value={base.name} onChange={(e) => setBase({ ...base, name: e.target.value })} /></label>}
-              {!has('phone') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Mobile number<span className="text-red-600"> *</span></span><Input required value={base.phone} onChange={(e) => setBase({ ...base, phone: e.target.value })} /></label>}
+              {!has('phone') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Mobile number<span className="text-red-600"> *</span></span><Input required disabled={!!token && data.portal} value={base.phone} onChange={(e) => setBase({ ...base, phone: e.target.value })} /></label>}
               {!has('email') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Email</span><Input type="email" required={!token} disabled={!!token} value={getV('email') || ''} onChange={(e) => setV('email', e.target.value)} /></label>}
             </div>
           </section>
@@ -391,11 +393,11 @@ export default function Apply() {
             {step === i && (
               <form className="border-t border-primary-100 px-5 py-6 md:px-9" onSubmit={(e) => onStepSubmit(e, i)}>
                 {stepBody(name, i)}
-                {i === last && app.fee > 0 && <p className="mt-6 text-sm text-ink-soft">Application fee: <b>{inr(app.fee)}</b>, payable after you submit.</p>}
+                {i === last && app.fee > 0 && <p className="mt-6 text-sm text-ink-soft">Application fee: <b>{inr(app.fee)}</b>, {paymentFirst ? 'payable before final submission. Your form will be locked when you continue.' : 'payable after you submit.'}</p>}
                 <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-primary-50 pt-4">
                   <Button type="button" variant="ghost" onClick={() => save().then((ok) => ok && toast('Saved. You can continue later from the same link'))} loading={busy === 'save'}>Save</Button>
                   {i < last ? <Button type="submit" loading={busy === 'save'}>Save and continue</Button>
-                    : <Button type="submit" loading={busy === 'submit'}>Submit application</Button>}
+                    : <Button type="submit" loading={busy === 'submit'}>{paymentFirst ? 'Continue to payment' : 'Submit application'}</Button>}
                 </div>
               </form>
             )}

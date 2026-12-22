@@ -57,7 +57,7 @@ export default mongoose.model<AnyDoc>('Lead', leadSchema);
  * Everything that happens to a lead, in one collection: the timeline, communication log (email/sms/whatsapp),
  * call log, follow-ups (type "followup" with dueAt; doneAt once completed) and notes.
  */
-export const ACTIVITY_TYPES = ['created', 'reenquiry', 'assigned', 'stage', 'note', 'call', 'email', 'sms', 'whatsapp', 'followup', 'edit', 'application', 'payment', 'document'];
+export const ACTIVITY_TYPES = ['account', 'verification', 'created', 'reenquiry', 'assigned', 'stage', 'note', 'call', 'email', 'sms', 'whatsapp', 'followup', 'edit', 'application', 'payment', 'document'];
 
 const activitySchema = new mongoose.Schema({
   lead: { type: mongoose.Schema.Types.ObjectId, ref: 'Lead', required: true },
