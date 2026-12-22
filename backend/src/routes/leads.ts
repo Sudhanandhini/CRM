@@ -3,7 +3,7 @@ import { Router } from 'express';
 import fs from 'fs/promises';
 import ExcelJS from 'exceljs';
 import Lead, { LeadActivity, LeadView } from '../models/Lead.js';
-import LeadConfig from '../models/LeadConfig.js';
+import LeadConfig, { DEFAULT_FORM_FIELDS } from '../models/LeadConfig.js';
 import Application from '../models/Application.js';
 import User from '../models/User.js';
 import { ah, allow, HttpError } from '../middleware/auth.js';
@@ -50,7 +50,7 @@ function filterFrom(req): AnyDoc {
   for (const k of ['stage', 'subStage', 'source', 'medium', 'campaign', 'level', 'course', 'country', 'state', 'city', 'payment']) {
     if (q[k]) { const v = list(q[k]); f[k] = v.length > 1 ? { $in: v } : v[0]; }
   }
-  if (q.owner && isManager(req)) f.owner = q.owner === 'none' ? null : { $in: list(q.owner) };
+  if (q.owner && isManager(req)) f.owner = { $in: list(q.owner).map((o) => (o === 'none' ? null : o)) }; // 'none' = not assigned
   const created: AnyDoc = {};
   if (q.from) created.$gte = istDay(new Date(String(q.from))).start;
   if (q.to) created.$lte = istDay(new Date(String(q.to))).end;
@@ -70,7 +70,7 @@ const SORTS = ['createdAt', 'name', 'email', 'source', 'stage', 'subStage', 'cou
 
 const publicConfig = (cfg: AnyDoc) => {
   const o = cfg.toObject ? cfg.toObject() : cfg;
-  return { ...o, apiKeys: (o.apiKeys || []).map(({ hash, ...k }) => k), emailEnabled: emailEnabled(), appUrl: appUrl() };
+  return { ...o, apiKeys: (o.apiKeys || []).map(({ hash, ...k }) => k), emailEnabled: emailEnabled(), appUrl: appUrl(), formTemplate: DEFAULT_FORM_FIELDS };
 };
 
 r.get('/config', allow('admin', 'manager', 'counsellor', 'accounts'), ah(async (_req, res) => {
@@ -95,6 +95,10 @@ r.put('/config', allow('admin', 'manager'), ah(async (req, res) => {
       if (!fld.key || !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(fld.key)) throw new HttpError(400, `Field "${fld.label}" needs a key made of letters and numbers`);
       if (keys.has(fld.key)) throw new HttpError(400, `Two fields use the key ${fld.key}`);
       keys.add(fld.key);
+    }
+    for (const fld of cfg.formFields) {
+      if (fld.showIfKey && !keys.has(fld.showIfKey)) throw new HttpError(400, `Field "${fld.label}" depends on a field key that does not exist: ${fld.showIfKey}`);
+      if (['select', 'radio'].includes(fld.type) && !fld.options?.length) throw new HttpError(400, `Field "${fld.label}" needs options`);
     }
   }
   await cfg.save();
@@ -127,6 +131,14 @@ r.delete('/config/api-keys/:id', allow('admin'), ah(async (req, res) => {
 }));
 
 /* ---------------- saved views ---------------- */
+
+// Values to choose from in the list filters (only those that occur in the leads this user can see).
+r.get('/filter-options', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
+  const s = scope(req);
+  const keys = ['source', 'medium', 'campaign', 'level', 'course', 'country', 'state', 'city', 'subStage'];
+  const vals = await Promise.all(keys.map((k) => Lead.distinct(k, s)));
+  res.json(Object.fromEntries(keys.map((k, i) => [k, vals[i].filter((v) => v != null && String(v).trim() !== '').map(String).sort((a, b) => a.localeCompare(b)).slice(0, 500)])));
+}));
 
 r.get('/views', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
   res.json(await LeadView.find({ $or: [{ user: req.user._id }, { shared: true }] }).populate('user', 'name').sort({ name: 1 }).lean());

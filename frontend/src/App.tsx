@@ -18,7 +18,7 @@ import LeadAnalytics from './pages/leads/LeadAnalytics';
 import LeadSettings from './pages/leads/LeadSettings';
 import FormDesk from './pages/FormDesk';
 import Documents from './pages/Documents';
-import Apply, { ApplyStart } from './pages/Apply';
+import Apply from './pages/Apply';
 
 // `section`: if the admin granted it to this user's role (Permissions page), the page opens with admin access.
 function Guard({ roles, section, children }: { roles?: Role[]; section?: string; children: ReactNode }) {
@@ -35,7 +35,7 @@ export default function App() {
   const { pathname } = useLocation();
   // Form Desk for students works without signing in
   if (pathname === '/apply' || pathname.startsWith('/apply/')) {
-    return <Routes><Route path="/apply" element={<ApplyStart />} /><Route path="/apply/:token" element={<Apply />} /></Routes>;
+    return <Routes><Route path="/apply" element={<Apply />} /><Route path="/apply/:token" element={<Apply />} /></Routes>;
   }
   if (!ready) return <Loading />;
   if (!user) {

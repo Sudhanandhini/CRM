@@ -4,6 +4,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useFetch, Badge, type Tone } from '../../components/ui';
 
 export interface LeadStage { name: string; color?: string; subStages: string[] }
+export interface FormField {
+  key: string; label: string; type: string; required: boolean; options?: string[];
+  step?: string; section?: string; placeholder?: string; hint?: string;
+  width?: '' | 'third' | 'half' | 'full' | 'table'; newRow?: boolean;
+  showIfKey?: string; showIfValue?: string; accept?: string; maxMB?: number;
+}
 export interface LeadConfig {
   owners: { user: { _id: string; name: string; email: string }; active: boolean }[];
   rules: { _id?: string; field: string; value: string; owners: any[] }[];
@@ -14,7 +20,8 @@ export interface LeadConfig {
   emails: Record<string, boolean>;
   apiKeys: { _id: string; name: string; prefix: string; source: string; active: boolean; lastUsedAt?: string; createdAt: string }[];
   formTitle: string; formIntro: string; formOpen: boolean;
-  formFields: { key: string; label: string; type: string; required: boolean; options?: string[]; section?: string }[];
+  formFields: FormField[];
+  formTemplate?: FormField[];
   requiredDocs: string[];
   programs: { _id?: string; level?: string; course?: string; fee: number; active: boolean }[];
   defaultFee: number;

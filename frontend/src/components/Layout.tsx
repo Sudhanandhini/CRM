@@ -107,7 +107,8 @@ export default function Layout() {
             </Link>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8"><Outlet /></main>
+        {/* Wide grids (Lead Manager) use the full screen width */}
+        <main className={`mx-auto w-full flex-1 px-4 py-6 sm:px-6 ${/^\/leads(\/[a-f0-9]{24})?$/.test(loc.pathname) ? 'max-w-none lg:px-5' : 'max-w-7xl lg:px-8'}`}><Outlet /></main>
       </div>
     </div>
   );

@@ -1,73 +1,30 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Upload, Trash2, Printer, Loader2 } from 'lucide-react';
+import { CheckCircle2, Upload, Trash2, Printer, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
 import api, { fileUrl } from '../api';
 import { Button, Field, Input, Textarea, Select, Loading, inr, fmtDateTime, toast, errMsg } from '../components/ui';
 import { Wordmark } from '../components/Layout';
+import type { FormField } from './leads/shared';
 
 declare global { interface Window { Razorpay?: any } }
 
-function Shell({ institution, children }: { institution?: string; children: ReactNode }) {
+function Shell({ institution, wide, children }: { institution?: string; wide?: boolean; children: ReactNode }) {
+  const w = wide ? 'max-w-5xl' : 'max-w-3xl';
   return (
     <div className="min-h-screen bg-canvas">
       <header className="border-b-[3px] border-sand bg-primary">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
+        <div className={`mx-auto flex ${w} items-center justify-between px-4 py-4`}>
           <span className="font-serif text-lg font-semibold text-white">{institution || 'Admissions'}</span>
           <span className="text-xs text-primary-200">Powered by <Wordmark light /></span>
         </div>
       </header>
-      <main className="mx-auto max-w-3xl px-4 py-8">{children}</main>
+      <main className={`mx-auto ${w} px-4 py-8`}>{children}</main>
     </div>
   );
 }
 
 const progLabel = (p) => `${[p.level, p.course].filter(Boolean).join(' - ')}${p.fee ? ` (fee ${inr(p.fee)})` : ''}`;
-
-/** Step 1: name, email, mobile, course. Creates the application and opens it with its private link. */
-export function ApplyStart() {
-  const nav = useNavigate();
-  const [sp] = useSearchParams();
-  const [form, setForm] = useState<any>(null);
-  const [f, setF] = useState({ name: '', email: '', phone: '', program: '' });
-  const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState<any>(null);
-  useEffect(() => { api.get('/public/form').then((r) => setForm(r.data)).catch(errMsg); }, []);
-  if (!form) return <Shell><Loading /></Shell>;
-  const start = async (e) => {
-    e.preventDefault(); setBusy(true);
-    const p = form.programs[Number(f.program)] || {};
-    try {
-      const { data } = await api.post('/public/apply', { name: f.name, email: f.email, phone: f.phone, level: p.level, course: p.course,
-        source: sp.get('utm_source') || undefined, medium: sp.get('utm_medium') || undefined, campaign: sp.get('utm_campaign') || undefined });
-      if (data.token) nav(`/apply/${data.token}`, { replace: true }); else setSent(data);
-    } catch (err) { errMsg(err); } finally { setBusy(false); }
-  };
-  return (
-    <Shell institution={form.institution}>
-      <h1 className="text-[28px] font-semibold">{form.title}</h1>
-      <p className="mt-2 text-ink-soft">{form.intro}</p>
-      {!form.open ? <p className="mt-6 rounded-md bg-amber-50 px-4 py-3 text-amber-800">Applications are closed at the moment. Please check back later.</p>
-        : sent ? (
-          <div className="panel mt-6 p-6">
-            <h2 className="text-lg font-semibold">You have already started an application</h2>
-            <p className="mt-2 text-ink-soft">{sent.emailed ? `We have emailed your personal application link to ${sent.email}. Open it to continue.` : 'Please contact the admissions office to get your application link.'}</p>
-          </div>
-        ) : (
-          <form onSubmit={start} className="panel mt-6 grid gap-4 p-6 sm:grid-cols-2">
-            <Field label="Full name" className="sm:col-span-2"><Input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="name" /></Field>
-            <Field label="Email"><Input type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
-            <Field label="Mobile number"><Input required inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} autoComplete="tel" /></Field>
-            <Field label="Course you are applying for" className="sm:col-span-2">
-              <Select required value={f.program} onChange={(e) => setF({ ...f, program: e.target.value })} placeholder="Choose a course" options={form.programs.map((p, i) => ({ value: String(i), label: progLabel(p) }))} />
-            </Field>
-            <div className="sm:col-span-2"><Button type="submit" loading={busy} className="w-full py-2.5 sm:w-auto">Start application</Button></div>
-            <p className="text-xs text-ink-faint sm:col-span-2">We will email you a private link so you can save and continue later.</p>
-          </form>
-        )}
-    </Shell>
-  );
-}
 
 function loadRazorpay() {
   return new Promise<void>((resolve, reject) => {
@@ -80,41 +37,119 @@ function loadRazorpay() {
 /** The application itself, opened with its private link: details, documents, submit, pay. */
 export default function Apply() {
   const { token } = useParams();
+  const nav = useNavigate();
+  const [sp] = useSearchParams();
   const [data, setData] = useState<any>(null);
+  const [sent, setSent] = useState<any>(null); // the email already has an application: its link was emailed
   const [error, setError] = useState('');
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(Number(sp.get('step')) || 0);
   const [answers, setAnswers] = useState<any>({});
   const [base, setBase] = useState<any>({});
   const [busy, setBusy] = useState('');
   const url = `/public/apply/${token}`;
-  const load = (d) => { setData(d); setAnswers(d.application.answers || {}); setBase({ name: d.application.name, phone: d.application.phone, level: d.application.level, course: d.application.course }); };
-  useEffect(() => { api.get(url).then((r) => load(r.data)).catch((e) => setError(e.message)); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
+  // keep: refresh the application (e.g. after an upload) without discarding what is typed but not saved yet
+  const load = (d, keep = false) => {
+    setData(d);
+    if (keep) return;
+    const a = { ...(d.application.answers || {}) };
+    // Split the name given on the start page into first / last name the first time the form is opened.
+    if (d.form.fields.some((f) => f.key === 'firstName') && a.firstName == null && d.application.name) {
+      const [first, ...rest] = String(d.application.name).trim().split(/\s+/);
+      a.firstName = first; a.lastName = rest.join(' ');
+    }
+    setAnswers(a);
+    setBase({ name: d.application.name, email: d.application.email, phone: d.application.phone, level: d.application.level, course: d.application.course });
+  };
+  useEffect(() => {
+    // /apply opens the full form straight away; the application is created when Basic details are first saved.
+    if (!token) {
+      api.get('/public/form').then((r) => load({ form: r.data, application: { status: 'draft', answers: {}, documents: [], name: '', email: '', phone: '', fee: 0 } })).catch(errMsg);
+      return;
+    }
+    api.get(url).then((r) => load(r.data)).catch((e) => setError(e.message));
+  }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const sections = useMemo(() => {
+  const fields: FormField[] = data?.form.fields || [];
+  const stepOf = (f: FormField) => f.step || f.section || 'Other details';
+  const steps = useMemo(() => {
     const out: string[] = [];
-    (data?.form.fields || []).forEach((f) => { const s = f.section || 'Other details'; if (!out.includes(s)) out.push(s); });
+    fields.forEach((f) => { const s = stepOf(f); if (!out.includes(s)) out.push(s); });
+    if (!out.length) out.push('Basic details');
+    if (!fields.some((f) => f.type === 'file')) out.push('Documents'); // forms without file fields use the document list
     return out;
-  }, [data]);
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <Shell><div className="panel p-6"><h1 className="text-xl font-semibold">Link not valid</h1><p className="mt-2 text-ink-soft">{error}</p><a href="/apply" className="mt-4 inline-block text-primary-500 underline">Start a new application</a></div></Shell>;
   if (!data) return <Shell><Loading /></Shell>;
   const { application: app, form } = data;
+  if (!token && !form.open) return <Shell institution={form.institution}><h1 className="text-[26px] font-semibold">{form.title}</h1><p className="mt-6 rounded-md bg-amber-50 px-4 py-3 text-amber-800">Applications are closed at the moment. Please check back later.</p></Shell>;
+  if (sent) return (
+    <Shell institution={form.institution}>
+      <div className="panel p-6">
+        <h1 className="text-xl font-semibold">You have already started an application</h1>
+        <p className="mt-2 text-ink-soft">{sent.emailed ? `We have emailed your personal application link to ${sent.email}. Open it to continue.` : 'Please contact the admissions office to get your application link.'}</p>
+      </div>
+    </Shell>
+  );
   const editable = ['draft', 'correction'].includes(app.status);
-  const steps = ['Basic details', ...sections, 'Documents', 'Review and submit'];
+  const has = (k: string) => fields.some((f) => f.key === k);
+
+  // Reserved keys: phone is the applicant's mobile, email is fixed, first / middle / last name make up the name.
+  const getV = (k: string) => (k === 'phone' ? base.phone : k === 'email' ? (token ? app.email : base.email) : answers[k]);
+  const setV = (k: string, v) => (k === 'phone' ? setBase({ ...base, phone: v }) : k === 'email' ? (!token && setBase({ ...base, email: v })) : setAnswers({ ...answers, [k]: v }));
+  const shown = (f: FormField) => !f.showIfKey || String(getV(f.showIfKey) ?? '') === (f.showIfValue ?? '');
+  const fullName = () => {
+    if (!has('firstName')) return base.name;
+    return ['firstName', 'middleName', 'lastName'].map((k) => String(answers[k] || '').trim()).filter((x) => x && x !== '.').join(' ') || base.name;
+  };
 
   const save = async (next?: number) => {
+    if (!token) {
+      // Nothing to save yet: create the application once name, email, mobile and program are filled in.
+      if (!fullName()?.trim() || !base.email?.trim() || !base.phone?.trim() || !base.course) {
+        if (next !== undefined && next !== 0 && next !== -1) { toast('Fill in the Basic details first: name, email, mobile number and program', 'error'); return false; }
+        if (next !== undefined) setStep(next);
+        return next !== undefined;
+      }
+      setBusy('save');
+      try {
+        const { data: r } = await api.post('/public/apply', { name: fullName(), email: base.email, phone: base.phone, level: base.level, course: base.course,
+          source: sp.get('utm_source') || undefined, medium: sp.get('utm_medium') || undefined, campaign: sp.get('utm_campaign') || undefined });
+        if (!r.token) { setSent(r); return false; }
+        await api.put(`/public/apply/${r.token}`, { ...base, name: fullName(), answers });
+        toast('Application started. We have emailed you a private link to continue later');
+        nav(`/apply/${r.token}${next !== undefined && next >= 0 ? `?step=${next}` : ''}`, { replace: true });
+        return true;
+      } catch (e) { errMsg(e); return false; } finally { setBusy(''); }
+    }
     setBusy('save');
-    try { const { data: d } = await api.put(url, { ...base, answers }); load(d); if (next !== undefined) { setStep(next); window.scrollTo(0, 0); } return true; }
-    catch (e) { errMsg(e); return false; } finally { setBusy(''); }
+    try {
+      const { data: d } = await api.put(url, { ...base, name: fullName(), answers });
+      load(d);
+      if (next !== undefined) {
+        setStep(next);
+        if (next >= 0) setTimeout(() => document.getElementById(`step-${next}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+      }
+      return true;
+    } catch (e) { errMsg(e); return false; } finally { setBusy(''); }
   };
-  const uploadDoc = async (label: string, file?: File | null) => {
-    if (!file) return;
-    if (file.size > 10 * 1048576) return toast('Files must be under 10 MB', 'error');
-    const fd = new FormData(); fd.append('files', file); fd.append('labels', label);
+  const uploadDoc = async (label: string, list?: FileList | null, f?: FormField) => {
+    if (!token) return toast('Save the Basic details first, then upload your documents', 'error');
+    const files = Array.from(list || []);
+    if (!files.length) return;
+    const maxMB = f?.maxMB || 10;
+    const allowed = (f?.accept || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+    for (const file of files) {
+      const ext = `.${file.name.split('.').pop()?.toLowerCase()}`;
+      if (allowed.length && !allowed.includes(ext)) return toast(`${label}: only ${allowed.map((x) => x.slice(1)).join(', ')} files are allowed`, 'error');
+      if (file.size > maxMB * 1048576) return toast(`${label}: each file must be under ${maxMB} MB`, 'error');
+    }
+    const fd = new FormData();
+    files.forEach((file) => { fd.append('files', file); fd.append('labels', label); });
     setBusy(`doc-${label}`);
-    try { load((await api.post(`${url}/documents`, fd)).data); } catch (e) { errMsg(e); } finally { setBusy(''); }
+    try { load((await api.post(`${url}/documents`, fd)).data, true); } catch (e) { errMsg(e); } finally { setBusy(''); }
   };
-  const removeDoc = async (i: number) => { try { load((await api.delete(`${url}/documents/${i}`)).data); } catch (e) { errMsg(e); } };
+  const removeDoc = async (i: number) => { try { load((await api.delete(`${url}/documents/${i}`)).data, true); } catch (e) { errMsg(e); } };
   const submit = async () => {
     if (!(await save())) return;
     setBusy('submit');
@@ -192,94 +227,181 @@ export default function Apply() {
   }
 
   /* ---------- filling in ---------- */
-  const fieldsIn = (s: string) => form.fields.filter((f) => (f.section || 'Other details') === s);
-  const input = (f) => {
-    const v = answers[f.key] ?? '';
-    const set = (val) => setAnswers({ ...answers, [f.key]: val });
-    if (f.type === 'textarea') return <Textarea rows={3} value={v} required={f.required} onChange={(e) => set(e.target.value)} />;
-    if (f.type === 'select') return <Select value={v} required={f.required} placeholder="Choose" onChange={(e) => set(e.target.value)} options={f.options || []} />;
-    if (f.type === 'checkbox') return <input type="checkbox" className="h-4 w-4 accent-[#062a52]" checked={!!v} onChange={(e) => set(e.target.checked)} />;
-    return <Input type={f.type === 'tel' ? 'tel' : f.type} value={v} required={f.required} onChange={(e) => set(e.target.value)} />;
+  const docsOf = (label: string) => app.documents.map((d, i) => ({ ...d, i })).filter((d) => d.label === label);
+  const req = (f: { required?: boolean }) => f.required && <span className="text-red-600"> *</span>;
+  const progIndex = form.programs.findIndex((p) => p.course === base.course && (p.level || '') === (base.level || ''));
+  const fileHint = (f: FormField) => f.hint || `Max Limit ${f.maxMB || 10}MB${f.accept ? ` (only ${f.accept.split(',').map((x) => x.trim().replace('.', '')).join(', ')} allowed)` : ''}`;
+
+  const uploader = (label: string, f?: FormField) => (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary-100 bg-white px-2 py-1.5">
+        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-primary-200 bg-canvas px-2.5 py-1 text-[13px] text-ink hover:bg-primary-50">
+          {busy === `doc-${label}` ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}Choose files
+          <input type="file" multiple className="sr-only" aria-label={label} accept={f?.accept || '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx'}
+            onChange={(e) => { uploadDoc(label, e.target.files, f); e.target.value = ''; }} />
+        </label>
+        {!docsOf(label).length && <span className="text-sm text-ink-faint">No file chosen</span>}
+        {docsOf(label).map((d) => (
+          <span key={d.i} className="inline-flex max-w-full items-center gap-1 rounded bg-primary-50 px-2 py-0.5 text-sm">
+            <a href={fileUrl(d.path)} target="_blank" rel="noreferrer" className="truncate text-primary-500 underline">{d.name}</a>
+            <button type="button" onClick={() => removeDoc(d.i)} className="text-ink-faint hover:text-red-700" aria-label={`Remove ${d.name}`}><Trash2 size={13} /></button>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+
+  const control = (f: FormField) => {
+    const v = getV(f.key) ?? '';
+    const set = (x) => setV(f.key, x);
+    const lockEmail = f.key === 'email' && !!token;
+    const common = { required: f.required, placeholder: f.placeholder, 'aria-label': f.label, disabled: lockEmail, title: lockEmail ? 'Contact the office to change your email' : undefined };
+    switch (f.type) {
+      case 'textarea': return <Textarea rows={3} {...common} value={v} onChange={(e) => set(e.target.value)} />;
+      case 'select': return <Select {...common} value={v} placeholder={f.placeholder || 'Select an option'} onChange={(e) => set(e.target.value)} options={f.options || []} />;
+      case 'radio': return (
+        <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1">
+          {(f.options || []).map((o) => (
+            <label key={o} className="inline-flex items-center gap-1.5 text-[14px]"><input type="radio" name={f.key} value={o} required={f.required} checked={v === o} onChange={() => set(o)} className="h-4 w-4 accent-[#062a52]" />{o}</label>
+          ))}
+        </div>
+      );
+      case 'checkbox': return <input type="checkbox" className="h-4 w-4 accent-[#062a52]" aria-label={f.label} checked={!!v} onChange={(e) => set(e.target.checked)} />;
+      case 'agree': return <label className="inline-flex items-center gap-1.5 text-[14px]"><input type="checkbox" required={f.required} checked={!!v} onChange={(e) => set(e.target.checked)} className="h-4 w-4 accent-[#062a52]" />I Agree</label>;
+      case 'file': return uploader(f.label, f);
+      case 'phone': return (
+        <div className="flex">
+          <span className="inline-flex items-center rounded-l-md border border-r-0 border-primary-100 bg-canvas px-3 text-[14px] text-ink-soft">+91</span>
+          <Input {...common} type="tel" inputMode="tel" minLength={10} value={v} onChange={(e) => set(e.target.value)} className="rounded-l-none" />
+        </div>
+      );
+      default: return <Input {...common} type={f.type === 'tel' ? 'tel' : f.type} value={v} onChange={(e) => set(e.target.value)} />;
+    }
   };
-  const sectionName = steps[step];
-  const docsOf = (label) => app.documents.map((d, i) => ({ ...d, i })).filter((d) => d.label === label);
+
+  const WIDTH = { full: 'md:col-span-6', half: 'md:col-span-3', third: 'md:col-span-2' };
+  const widthOf = (f: FormField) => WIDTH[f.width || ''] || (['textarea', 'radio', 'agree'].includes(f.type) ? WIDTH.full : WIDTH.third);
+  const item = (f: FormField) => {
+    const Tag = ['radio', 'agree', 'file', 'checkbox'].includes(f.type) ? 'div' : 'label';
+    return (
+      <Tag key={f.key} className={`block ${widthOf(f)} ${f.newRow ? 'md:col-start-1' : ''}`}>
+        <span className={`mb-1 block text-[14px] text-ink ${f.type === 'agree' ? 'mb-2' : ''}`}>{f.label}{req(f)}</span>
+        {control(f)}
+        {(f.type === 'file' || f.hint) && <span className="mt-1 block text-xs text-ink-soft">{f.type === 'file' ? fileHint(f) : f.hint}</span>}
+      </Tag>
+    );
+  };
+  const table = (fs: FormField[]) => (
+    <div key={`t-${fs[0].key}`} className="overflow-x-auto md:col-span-6">
+      <table className="w-full min-w-[640px] border-collapse text-[14px]">
+        <thead><tr>{fs.map((f) => <th key={f.key} className="border border-primary-100 px-2 py-2 text-left font-normal text-ink">{f.label}{req(f)}</th>)}</tr></thead>
+        <tbody><tr>{fs.map((f) => <td key={f.key} className="border border-primary-100 p-2">{control(f)}</td>)}</tr></tbody>
+      </table>
+    </div>
+  );
+  // A section: its visible fields, with consecutive "table" fields drawn as one table.
+  const sectionBody = (fs: FormField[]) => {
+    const out: ReactNode[] = [];
+    for (let i = 0; i < fs.length; i++) {
+      if (fs[i].width === 'table') {
+        const run: FormField[] = [];
+        while (i < fs.length && fs[i].width === 'table') run.push(fs[i++]);
+        i--;
+        out.push(table(run));
+      } else out.push(item(fs[i]));
+    }
+    return out;
+  };
+
+  const stepBody = (name: string, idx: number) => {
+    const inStep = fields.filter((f) => stepOf(f) === name);
+    const sections: string[] = [];
+    inStep.forEach((f) => { const s = f.section || ''; if (!sections.includes(s)) sections.push(s); });
+    const firstFileStep = steps.find((s) => fields.some((f) => f.type === 'file' && stepOf(f) === s));
+    return (
+      <div className="space-y-6">
+        {idx === 0 && (
+          <section>
+            <h3 className="mb-3 text-[19px] font-semibold text-ink">Program Applied For</h3>
+            <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-6">
+              <label className="block md:col-span-3">
+                <span className="mb-1 block text-[14px] text-ink">Program Applied For<span className="text-red-600"> *</span></span>
+                <Select required value={progIndex >= 0 ? String(progIndex) : ''} placeholder="Select an option"
+                  onChange={(e) => { const p = form.programs[Number(e.target.value)]; setBase({ ...base, level: p?.level, course: p?.course }); }}
+                  options={form.programs.map((p, i) => ({ value: String(i), label: progLabel(p) }))} />
+              </label>
+              {/* Forms without the name / mobile / email fields still ask for them here */}
+              {!has('firstName') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Full name<span className="text-red-600"> *</span></span><Input required value={base.name} onChange={(e) => setBase({ ...base, name: e.target.value })} /></label>}
+              {!has('phone') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Mobile number<span className="text-red-600"> *</span></span><Input required value={base.phone} onChange={(e) => setBase({ ...base, phone: e.target.value })} /></label>}
+              {!has('email') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Email</span><Input type="email" required={!token} disabled={!!token} value={getV('email') || ''} onChange={(e) => setV('email', e.target.value)} /></label>}
+            </div>
+          </section>
+        )}
+        {sections.map((sec) => {
+          const fs = inStep.filter((f) => (f.section || '') === sec && shown(f));
+          if (!fs.length) return null;
+          return (
+            <section key={sec || '-'}>
+              {sec && <h3 className="mb-3 text-[19px] font-semibold text-ink">{sec}</h3>}
+              <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-6">{sectionBody(fs)}</div>
+            </section>
+          );
+        })}
+        {(name === 'Documents' || name === firstFileStep) && (form.requiredDocs.length > 0 || name === 'Documents') && (
+          <section>
+            <h3 className="mb-3 text-[19px] font-semibold text-ink">{name === 'Documents' ? 'Documents' : 'Other documents'}</h3>
+            <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
+              {[...form.requiredDocs, ...(name === 'Documents' ? ['Other'] : [])].map((label) => (
+                <div key={label}><span className="mb-1 block text-[14px] text-ink">{label}{label !== 'Other' && <span className="text-red-600"> *</span>}</span>{uploader(label)}
+                  <span className="mt-1 block text-xs text-ink-soft">PDF or photo, up to 10 MB each</span></div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  };
+
+  const COLORS = ['border-l-amber-400', 'border-l-blue-600', 'border-l-green-500', 'border-l-cyan-400', 'border-l-purple-500', 'border-l-rose-400'];
+  const last = steps.length - 1;
+  const onStepSubmit = (e, i: number) => {
+    e.preventDefault();
+    const name = steps[i];
+    const missingFile = fields.find((f) => f.type === 'file' && f.required && stepOf(f) === name && shown(f) && !docsOf(f.label).length);
+    if (missingFile) return toast(`Upload: ${missingFile.label}`, 'error');
+    if (i === 0 && progIndex < 0) return toast('Choose the program you are applying for', 'error');
+    if (i < last) save(i + 1); else submit();
+  };
 
   return (
-    <Shell institution={form.institution}>
-      <h1 className="text-[26px] font-semibold">{form.title}</h1>
+    <Shell institution={form.institution} wide>
+      <h1 className="text-[26px] font-semibold text-ink-soft">{form.title}</h1>
       {app.status === 'correction' && <p className="mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800"><b>Please correct your application:</b> {app.reviewRemarks}</p>}
-      <ol className="mt-5 flex flex-wrap gap-2 text-[13px]">
-        {steps.map((s, i) => (
-          <li key={s}><button type="button" onClick={() => save(i)} className={`rounded-full px-3 py-1 ${i === step ? 'bg-primary text-white' : i < step ? 'bg-sand-100 text-primary' : 'bg-white text-ink-soft ring-1 ring-primary-100'}`}>{i + 1}. {s}</button></li>
-        ))}
-      </ol>
-      <form className="panel mt-4 p-6" onSubmit={(e) => { e.preventDefault(); if (step < steps.length - 1) save(step + 1); }}>
-        <h2 className="mb-4 text-lg font-semibold">{sectionName}</h2>
-        {step === 0 && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Full name"><Input required value={base.name} onChange={(e) => setBase({ ...base, name: e.target.value })} /></Field>
-            <Field label="Mobile number"><Input required value={base.phone} onChange={(e) => setBase({ ...base, phone: e.target.value })} /></Field>
-            <Field label="Email" hint="Contact the office to change it"><Input value={app.email} disabled /></Field>
-            <Field label="Course">
-              <Select required value={form.programs.findIndex((p) => p.course === base.course && (p.level || '') === (base.level || '')) >= 0 ? String(form.programs.findIndex((p) => p.course === base.course && (p.level || '') === (base.level || ''))) : ''}
-                placeholder="Choose a course" onChange={(e) => { const p = form.programs[Number(e.target.value)]; setBase({ ...base, level: p?.level, course: p?.course }); }}
-                options={form.programs.map((p, i) => ({ value: String(i), label: progLabel(p) }))} />
-            </Field>
-          </div>
-        )}
-        {step > 0 && step <= sections.length && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {fieldsIn(sectionName).map((f) => (
-              <Field key={f.key} label={<>{f.label}{f.required && <span className="text-red-700"> *</span>}</>} className={f.type === 'textarea' ? 'sm:col-span-2' : ''}>{input(f)}</Field>
-            ))}
-          </div>
-        )}
-        {sectionName === 'Documents' && (
-          <div className="space-y-3">
-            <p className="text-sm text-ink-soft">PDF or photo, up to 10 MB each.</p>
-            {[...form.requiredDocs, 'Other'].map((label) => (
-              <div key={label} className="flex flex-wrap items-center gap-3 rounded-md border border-primary-100 p-3">
-                <span className="w-40 font-medium">{label}{label !== 'Other' && <span className="text-red-700"> *</span>}</span>
-                <div className="min-w-0 flex-1 space-y-1">
-                  {docsOf(label).map((d) => (
-                    <div key={d.i} className="flex items-center gap-2 text-sm">
-                      <a href={fileUrl(d.path)} target="_blank" rel="noreferrer" className="truncate text-primary-500 underline">{d.name}</a>
-                      <button type="button" onClick={() => removeDoc(d.i)} className="text-ink-faint hover:text-red-700" aria-label={`Remove ${d.name}`}><Trash2 size={14} /></button>
-                    </div>
-                  ))}
-                  {!docsOf(label).length && <span className="text-sm text-ink-faint">Not uploaded</span>}
+      <div className="mt-4 space-y-3">
+        {steps.map((name, i) => (
+          <div key={name} id={`step-${i}`} className={`scroll-mt-4 overflow-hidden rounded-md border border-l-4 border-primary-100 bg-white ${COLORS[i % COLORS.length]}`}>
+            <button type="button" onClick={() => save(step === i ? -1 : i)} aria-expanded={step === i}
+              className="flex w-full items-center justify-between gap-3 bg-[#f6f7fb] px-5 py-3.5 text-left">
+              <span className="text-[15px] text-ink">{name}</span>
+              <span className="flex items-center gap-3">
+                <span className="whitespace-nowrap rounded-sm bg-gray-400 px-1.5 py-0.5 text-[11px] font-semibold text-white">Step {i + 1} of {steps.length}</span>
+                {step === i ? <ChevronUp size={18} className="text-ink-soft" /> : <ChevronDown size={18} className="text-ink-soft" />}
+              </span>
+            </button>
+            {step === i && (
+              <form className="border-t border-primary-100 px-5 py-6 md:px-9" onSubmit={(e) => onStepSubmit(e, i)}>
+                {stepBody(name, i)}
+                {i === last && app.fee > 0 && <p className="mt-6 text-sm text-ink-soft">Application fee: <b>{inr(app.fee)}</b>, payable after you submit.</p>}
+                <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-primary-50 pt-4">
+                  <Button type="button" variant="ghost" onClick={() => save().then((ok) => ok && toast('Saved. You can continue later from the same link'))} loading={busy === 'save'}>Save</Button>
+                  {i < last ? <Button type="submit" loading={busy === 'save'}>Save and continue</Button>
+                    : <Button type="submit" loading={busy === 'submit'}>Submit application</Button>}
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-[13px] font-medium text-primary ring-1 ring-primary-200 hover:bg-primary-50">
-                  {busy === `doc-${label}` ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}{docsOf(label).length ? 'Replace / add' : 'Upload'}
-                  <input type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx" onChange={(e) => { uploadDoc(label, e.target.files?.[0]); e.target.value = ''; }} />
-                </label>
-              </div>
-            ))}
+              </form>
+            )}
           </div>
-        )}
-        {sectionName === 'Review and submit' && (
-          <div className="space-y-4 text-sm">
-            <dl className="grid grid-cols-[180px_1fr] gap-y-1.5">
-              <dt className="text-ink-soft">Name</dt><dd>{base.name}</dd>
-              <dt className="text-ink-soft">Mobile</dt><dd>{base.phone}</dd>
-              <dt className="text-ink-soft">Email</dt><dd>{app.email}</dd>
-              <dt className="text-ink-soft">Course</dt><dd>{[base.level, base.course].filter(Boolean).join(' ') || <span className="text-red-700">Not chosen</span>}</dd>
-              {form.fields.map((f) => <Fragment key={f.key}><dt className="text-ink-soft">{f.label}</dt><dd>{answers[f.key] === true ? 'Yes' : answers[f.key] || <span className={f.required ? 'text-red-700' : 'text-ink-faint'}>{f.required ? 'Missing' : '-'}</span>}</dd></Fragment>)}
-              <dt className="text-ink-soft">Documents</dt><dd>{app.documents.length} uploaded</dd>
-              <dt className="text-ink-soft">Application fee</dt><dd>{app.fee > 0 ? `${inr(app.fee)} (pay after submitting)` : 'None'}</dd>
-            </dl>
-            <p className="text-ink-soft">By submitting you confirm the information is correct. You cannot change it afterwards unless the office asks for a correction.</p>
-          </div>
-        )}
-        <div className="mt-6 flex flex-wrap justify-between gap-2 border-t border-primary-50 pt-4">
-          <Button type="button" variant="secondary" disabled={step === 0} onClick={() => save(step - 1)}>Back</Button>
-          <div className="flex gap-2">
-            <Button type="button" variant="ghost" onClick={() => save().then((ok) => ok && toast('Saved. You can continue later from the same link'))} loading={busy === 'save'}>Save</Button>
-            {step < steps.length - 1 ? <Button type="submit" loading={busy === 'save'}>Save and continue</Button>
-              : <Button type="button" onClick={submit} loading={busy === 'submit'}>Submit application</Button>}
-          </div>
-        </div>
-      </form>
+        ))}
+      </div>
     </Shell>
   );
 }

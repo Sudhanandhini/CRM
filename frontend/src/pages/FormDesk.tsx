@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, Download, ExternalLink, Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
+import { Copy, Download, ExternalLink, Plus, Trash2, ArrowUp, ArrowDown, ChevronDown, ChevronUp } from 'lucide-react';
 import api, { download, fileUrl } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -8,10 +8,33 @@ import {
   fmtDate, fmtDateTime, inr, toast, errMsg,
 } from '../components/ui';
 import { FilterBar, SearchBox, FilterSelect, DeletedItems } from '../components/listTools';
-import { useLeadConfig, type LeadConfig } from './leads/shared';
+import { useLeadConfig, type LeadConfig, type FormField } from './leads/shared';
 
 const STATUSES = [{ value: 'submitted', label: 'Submitted' }, { value: 'correction', label: 'Correction asked' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }, { value: 'draft', label: 'Draft' }, { value: '', label: 'All' }];
-const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'select', 'tel', 'email', 'checkbox'];
+const FIELD_TYPES = [
+  { value: 'text', label: 'Text' }, { value: 'textarea', label: 'Long text' }, { value: 'number', label: 'Number' }, { value: 'date', label: 'Date' },
+  { value: 'select', label: 'Dropdown' }, { value: 'radio', label: 'Choice (radio)' }, { value: 'phone', label: 'Phone (+91)' }, { value: 'tel', label: 'Phone (plain)' },
+  { value: 'email', label: 'Email' }, { value: 'checkbox', label: 'Checkbox' }, { value: 'agree', label: 'Declaration (I Agree)' }, { value: 'file', label: 'File upload' },
+];
+const WIDTHS = [{ value: '', label: 'Auto width' }, { value: 'third', label: 'One third' }, { value: 'half', label: 'Half' }, { value: 'full', label: 'Full row' }, { value: 'table', label: 'Table column' }];
+
+/** Answers in form order, under their section headings; empty answers and uploads are left out. */
+function answerRows(answers: Record<string, any>, fields: FormField[]) {
+  const rows: { heading?: string; key?: string; label?: string; value?: string }[] = [];
+  const done = new Set(['phone', 'email']);
+  let sec = '';
+  for (const f of fields) {
+    done.add(f.key);
+    const v = answers[f.key];
+    if (f.type === 'file' || v == null || v === '' || v === false) continue;
+    const s = f.section || f.step || '';
+    if (s !== sec) { sec = s; if (s) rows.push({ heading: s }); }
+    rows.push({ key: f.key, label: f.label.length > 60 ? `${f.label.slice(0, 57)}...` : f.label, value: v === true ? 'Yes' : String(v) });
+  }
+  const rest = Object.entries(answers).filter(([k, v]) => !done.has(k) && v != null && v !== '');
+  if (rest.length) rows.push({ heading: 'Other' }, ...rest.map(([k, v]) => ({ key: k, label: k, value: v === true ? 'Yes' : String(v) })));
+  return rows;
+}
 
 function ApplicationView({ id, onClose, onChanged, fields, canReview, canRecord }) {
   const { data: a, loading, reload } = useFetch<any>(id ? `/applications/${id}` : null);
@@ -28,7 +51,6 @@ function ApplicationView({ id, onClose, onChanged, fields, canReview, canRecord 
     setBusy('pay');
     try { await api.post(`/applications/${id}/record-payment`, pay); toast('Payment recorded'); setPay(null); reload(); onChanged(); } catch (e) { errMsg(e); } finally { setBusy(''); }
   };
-  const label = (k) => fields.find((f) => f.key === k)?.label || k;
   return (
     <Modal open={!!id} onClose={onClose} wide title={a ? `${a.applicationNo || 'Draft'}: ${a.name}` : 'Application'}
       footer={canReview && a && a.status !== 'draft' && <>
@@ -45,7 +67,9 @@ function ApplicationView({ id, onClose, onChanged, fields, canReview, canRecord 
               <dt className="text-ink-soft">Email</dt><dd>{a.email}</dd>
               <dt className="text-ink-soft">Program</dt><dd>{[a.level, a.course].filter(Boolean).join(' / ')}</dd>
               <dt className="text-ink-soft">Submitted</dt><dd>{fmtDateTime(a.submittedAt)}</dd>
-              {Object.entries(a.answers || {}).map(([k, v]) => <Fragment key={k}><dt className="text-ink-soft">{label(k)}</dt><dd>{v === true ? 'Yes' : String(v ?? '')}</dd></Fragment>)}
+              {answerRows(a.answers || {}, fields).map((r) => (r.heading
+                ? <dt key={`h-${r.heading}`} className="col-span-2 mt-3 border-b border-primary-50 pb-1 text-xs font-semibold uppercase tracking-wide text-primary">{r.heading}</dt>
+                : <Fragment key={r.key}><dt className="text-ink-soft">{r.label}</dt><dd className="break-words">{r.value}</dd></Fragment>))}
             </dl>
             {a.lead && <p className="mt-4 text-sm">Lead: <Link to={`/leads/${a.lead._id}`} className="text-primary-500 underline">{a.lead.name}</Link> · owner {a.lead.owner?.name || 'not assigned'} · {a.lead.source}</p>}
           </div>
@@ -82,9 +106,10 @@ function FormSettings() {
   const [c, setC] = useState<LeadConfig | null>(null);
   const [busy, setBusy] = useState(false);
   const [doc, setDoc] = useState('');
+  const [openRow, setOpenRow] = useState(-1);
   useEffect(() => { if (!loading) setC(config); }, [loading, config]);
   if (!c) return <Loading />;
-  const setField = (i, patch) => setC({ ...c, formFields: c.formFields.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
+  const setField = (i: number, patch: Partial<FormField>) => setC({ ...c, formFields: c.formFields.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
   const move = (i, d) => { const f = [...c.formFields]; [f[i], f[i + d]] = [f[i + d], f[i]]; setC({ ...c, formFields: f }); };
   const setProg = (i, patch) => setC({ ...c, programs: c.programs.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
   const save = async () => {
@@ -103,7 +128,8 @@ function FormSettings() {
             <Field label="Title"><Input value={c.formTitle} onChange={(e) => setC({ ...c, formTitle: e.target.value })} /></Field>
             <Field label="Introduction"><Textarea rows={3} value={c.formIntro} onChange={(e) => setC({ ...c, formIntro: e.target.value })} /></Field>
             <div>
-              <p className="label">Documents the student must upload</p>
+              <p className="label">Extra documents the student must upload</p>
+              <p className="mb-2 text-xs text-ink-faint">Besides the file upload fields below. Leave empty when the form uses file fields.</p>
               <div className="flex flex-wrap gap-2">
                 {c.requiredDocs.map((d) => <span key={d} className="inline-flex items-center gap-1 rounded-md bg-primary-50 px-2 py-1 text-sm text-primary">{d}
                   <button onClick={() => setC({ ...c, requiredDocs: c.requiredDocs.filter((x) => x !== d) })} aria-label={`Remove ${d}`} className="text-primary-300 hover:text-red-700">×</button></span>)}
@@ -128,22 +154,52 @@ function FormSettings() {
           <Field label="Default fee (programs not listed)" className="mt-4 w-48"><Input type="number" min={0} value={c.defaultFee} onChange={(e) => setC({ ...c, defaultFee: Number(e.target.value) })} /></Field>
         </Card>
       </div>
-      <Card title="Form fields" actions={<Button size="sm" variant="secondary" onClick={() => setC({ ...c, formFields: [...c.formFields, { key: `field${c.formFields.length + 1}`, label: 'New field', type: 'text', required: false, section: 'Other details' }] })}><Plus size={14} />Add field</Button>}>
-        <p className="mb-3 text-sm text-ink-soft">Name, email, mobile and course are always asked. Add the rest here; fields are grouped into steps by section.</p>
+      <Card title="Form fields" actions={<div className="flex gap-2">
+        {c.formTemplate && <Button size="sm" variant="secondary" onClick={() => {
+          if (window.confirm('Replace all form fields with the standard 4-step admission form (Basic, Academic, Upload, Declaration)? The extra document list is cleared too. Nothing changes until you press Save form.')) setC({ ...c, formFields: c.formTemplate!.map((f) => ({ ...f })), requiredDocs: [] });
+        }}>Use standard admission form</Button>}
+        <Button size="sm" variant="secondary" onClick={() => { setC({ ...c, formFields: [...c.formFields, { key: `field${c.formFields.length + 1}`, label: 'New field', type: 'text', required: false, step: c.formFields[c.formFields.length - 1]?.step, section: c.formFields[c.formFields.length - 1]?.section || 'Other details' }] }); setOpenRow(c.formFields.length); }}><Plus size={14} />Add field</Button>
+      </div>}>
+        <p className="mb-3 text-sm text-ink-soft">
+          The course is always asked first. Fields are grouped into steps (the accordion panels), and into sections (sub-headings) inside a step.
+          Special keys: <code>firstName</code>, <code>middleName</code>, <code>lastName</code> make up the student's name; <code>phone</code> is their mobile; <code>email</code> shows their email (read-only).
+        </p>
+        <div className="mb-1 hidden gap-2 px-2 text-xs font-medium text-ink-faint md:grid md:grid-cols-[1.6fr_1fr_1fr_130px_1fr_80px_auto]">
+          <span>Label</span><span>Step</span><span>Section</span><span>Type</span><span>Key</span><span>Required</span><span />
+        </div>
         <div className="space-y-2">
           {c.formFields.map((f, i) => (
-            <div key={i} className="grid gap-2 rounded-md border border-primary-100 p-2 md:grid-cols-[1.4fr_1fr_110px_1.2fr_1.4fr_auto] md:items-center">
-              <Input value={f.label} onChange={(e) => setField(i, { label: e.target.value })} aria-label="Label" />
-              <Input value={f.section || ''} onChange={(e) => setField(i, { section: e.target.value })} placeholder="Section" aria-label="Section" />
-              <Select value={f.type} onChange={(e) => setField(i, { type: e.target.value })} options={FIELD_TYPES} aria-label="Type" />
-              <Input value={f.key} onChange={(e) => setField(i, { key: e.target.value.replace(/[^a-zA-Z0-9_]/g, '') })} aria-label="Key" title="Internal key (letters and numbers)" />
-              {f.type === 'select' ? <Input value={(f.options || []).join(', ')} placeholder="Options, comma separated" onChange={(e) => setField(i, { options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} aria-label="Options" />
-                : <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" className="h-4 w-4 accent-[#062a52]" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} />Required</label>}
-              <div className="flex">
-                <button disabled={i === 0} onClick={() => move(i, -1)} className="p-1 text-ink-faint disabled:opacity-30" aria-label="Move up"><ArrowUp size={14} /></button>
-                <button disabled={i === c.formFields.length - 1} onClick={() => move(i, 1)} className="p-1 text-ink-faint disabled:opacity-30" aria-label="Move down"><ArrowDown size={14} /></button>
-                <button onClick={() => setC({ ...c, formFields: c.formFields.filter((_, j) => j !== i) })} className="p-1 text-ink-faint hover:text-red-700" aria-label="Remove field"><Trash2 size={14} /></button>
+            <div key={i} className="rounded-md border border-primary-100 p-2">
+              <div className="grid gap-2 md:grid-cols-[1.6fr_1fr_1fr_130px_1fr_80px_auto] md:items-center">
+                <Input value={f.label} onChange={(e) => setField(i, { label: e.target.value })} aria-label="Label" />
+                <Input value={f.step || ''} onChange={(e) => setField(i, { step: e.target.value })} placeholder={f.section || 'Step'} aria-label="Step" />
+                <Input value={f.section || ''} onChange={(e) => setField(i, { section: e.target.value })} placeholder="Section" aria-label="Section" />
+                <Select value={f.type} onChange={(e) => setField(i, { type: e.target.value })} options={FIELD_TYPES} aria-label="Type" />
+                <Input value={f.key} onChange={(e) => setField(i, { key: e.target.value.replace(/[^a-zA-Z0-9_]/g, '') })} aria-label="Key" title="Internal key (letters and numbers)" />
+                <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" className="h-4 w-4 accent-[#062a52]" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} />Required</label>
+                <div className="flex">
+                  <button onClick={() => setOpenRow(openRow === i ? -1 : i)} className="p-1 text-ink-soft" aria-label="More options" aria-expanded={openRow === i}>{openRow === i ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</button>
+                  <button disabled={i === 0} onClick={() => move(i, -1)} className="p-1 text-ink-faint disabled:opacity-30" aria-label="Move up"><ArrowUp size={14} /></button>
+                  <button disabled={i === c.formFields.length - 1} onClick={() => move(i, 1)} className="p-1 text-ink-faint disabled:opacity-30" aria-label="Move down"><ArrowDown size={14} /></button>
+                  <button onClick={() => setC({ ...c, formFields: c.formFields.filter((_, j) => j !== i) })} className="p-1 text-ink-faint hover:text-red-700" aria-label="Remove field"><Trash2 size={14} /></button>
+                </div>
               </div>
+              {openRow === i && (
+                <div className="mt-3 grid gap-3 border-t border-primary-50 pt-3 md:grid-cols-3">
+                  {['select', 'radio'].includes(f.type) && <Field label="Options (comma separated)" className="md:col-span-3"><Input value={(f.options || []).join(', ')} onChange={(e) => setField(i, { options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></Field>}
+                  <Field label="Width"><Select value={f.width || ''} onChange={(e) => setField(i, { width: e.target.value as FormField['width'] })} options={WIDTHS} /></Field>
+                  <Field label="Placeholder"><Input value={f.placeholder || ''} onChange={(e) => setField(i, { placeholder: e.target.value })} /></Field>
+                  <label className="flex items-center gap-1.5 self-end pb-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[#062a52]" checked={!!f.newRow} onChange={(e) => setField(i, { newRow: e.target.checked })} />Start on a new row</label>
+                  <Field label="Help text below the field" className="md:col-span-3"><Input value={f.hint || ''} onChange={(e) => setField(i, { hint: e.target.value })} placeholder={f.type === 'file' ? 'Leave empty to show the size and type limit' : ''} /></Field>
+                  <Field label="Show only when field" hint="Hidden fields are not required"><Select value={f.showIfKey || ''} placeholder="Always show" onChange={(e) => setField(i, { showIfKey: e.target.value })}
+                    options={c.formFields.filter((x, j) => j !== i && x.key).map((x) => ({ value: x.key, label: x.label.length > 40 ? `${x.label.slice(0, 37)}...` : x.label }))} /></Field>
+                  {f.showIfKey && <Field label="has the answer"><Input value={f.showIfValue || ''} onChange={(e) => setField(i, { showIfValue: e.target.value })} placeholder="e.g. No" /></Field>}
+                  {f.type === 'file' && <>
+                    <Field label="Allowed file types" hint="e.g. .jpg,.png,.pdf (empty: any)"><Input value={f.accept || ''} onChange={(e) => setField(i, { accept: e.target.value.replace(/\s/g, '') })} /></Field>
+                    <Field label="Size limit (MB)"><Input type="number" min={0.1} max={10} step={0.1} value={f.maxMB ?? ''} onChange={(e) => setField(i, { maxMB: e.target.value ? Number(e.target.value) : undefined })} /></Field>
+                  </>}
+                </div>
+              )}
             </div>
           ))}
         </div>

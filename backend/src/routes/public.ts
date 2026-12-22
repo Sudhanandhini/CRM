@@ -170,6 +170,21 @@ r.post('/apply/:token/documents', upload.array('files', MAX_FILES), ah(async (re
   if (!files.length) throw new HttpError(400, 'Choose a file to upload');
   const labels = ([] as string[]).concat(req.body.labels || []);
   const added = toFiles(files).map((f, i) => ({ ...f, label: labels[i] || req.body.label || 'Document' }));
+  // File fields can limit the file types and size (e.g. photo: jpg/png up to 1 MB).
+  const cfg = await LeadConfig.getMain();
+  const problem = added.map((f) => {
+    const fld = cfg.formFields.find((x) => x.type === 'file' && x.label === f.label);
+    if (!fld) return '';
+    const ext = path.extname(f.name).toLowerCase();
+    const allowed = String(fld.accept || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (allowed.length && !allowed.includes(ext)) return `${fld.label}: only ${allowed.map((x) => x.replace('.', '')).join(', ')} files are allowed`;
+    if (fld.maxMB && f.size > fld.maxMB * 1048576) return `${fld.label}: the file must be under ${fld.maxMB} MB`;
+    return '';
+  }).find(Boolean);
+  if (problem) {
+    await Promise.all(added.map((f) => fs.unlink(path.join(UPLOAD_DIR, path.basename(f.path))).catch(() => {})));
+    throw new HttpError(400, problem);
+  }
   if (app.documents.length + added.length > 20) throw new HttpError(400, 'You can upload up to 20 documents');
   app.documents.push(...added);
   await app.save();
@@ -194,9 +209,14 @@ r.post('/apply/:token/submit', ah(async (req, res) => {
   const cfg = await LeadConfig.getMain();
   const missing: string[] = [];
   if (!app.course) missing.push('Course');
+  // Reserved keys: phone and email live on the application itself.
+  const val = (k: string) => (k === 'phone' ? app.phone : k === 'email' ? app.email : app.answers?.[k]);
   for (const f of cfg.formFields) {
-    const v = app.answers?.[f.key];
-    if (f.required && (v == null || v === '' || v === false)) missing.push(f.label);
+    if (!f.required) continue;
+    if (f.showIfKey && String(val(f.showIfKey) ?? '') !== (f.showIfValue ?? '')) continue; // hidden, e.g. permanent address same as correspondence
+    if (f.type === 'file') { if (!app.documents.some((x) => x.label === f.label)) missing.push(`${f.label} (document)`); continue; }
+    const v = val(f.key);
+    if (v == null || String(v).trim() === '' || v === false) missing.push(f.label);
   }
   for (const d of cfg.requiredDocs) if (!app.documents.some((x) => x.label === d)) missing.push(`${d} (document)`);
   if (missing.length) throw new HttpError(400, `Please complete: ${missing.join(', ')}`);
