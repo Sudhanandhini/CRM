@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  Mail, MessageSquare, MessageCircle, PhoneCall, UserPlus, UserCheck, RefreshCcw, ArrowRightLeft, StickyNote,
+  LogIn, Mail, MessageSquare, MessageCircle, PhoneCall, UserPlus, UserCheck, RefreshCcw, ArrowRightLeft, StickyNote,
   CalendarClock, PencilLine, FileText, CreditCard, FolderUp, CheckCircle2,
 } from 'lucide-react';
 import { Button } from '../../components/ui';
@@ -32,12 +32,15 @@ export const COMM_TYPES = ['email', 'sms', 'whatsapp'];
  * Engagement adds points, closing the lead takes them away.
  */
 export function points(a: any): number {
+  if (a.meta?.event === 'login') return 1;
+  if (a.meta?.event === 'credentialLink') return 2;
+  if (a.meta?.portal && a.title === 'Email verification code') return 0;
   switch (a.type) {
     case 'account': return a.meta?.request ? 0 : 5;
     case 'created': return a.meta?.portal ? 1 : 5;
     case 'reenquiry': return 3;
     case 'call': return a.meta?.outcome === 'Connected' ? 2 : 0;
-    case 'email': case 'sms': case 'whatsapp': return ['failed', 'preview'].includes(a.meta?.status) ? 0 : 1;
+    case 'email': case 'sms': case 'whatsapp': return ['failed', 'preview', 'draft'].includes(a.meta?.status) ? 0 : 1;
     case 'application':
       if (/submitted/i.test(a.title)) return 10;
       if (/started/i.test(a.title)) return 10;
@@ -59,7 +62,7 @@ export const leadScore = (acts: any[]) => Math.max(0, acts.reduce((s, a) => s + 
 
 const B = ({ children }: { children: ReactNode }) => <span className="text-blue-600">{children}</span>;
 const G = ({ children }: { children: ReactNode }) => <span className="text-ink-soft">{children}</span>;
-const dt = (d?: string) => (d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+const dt = (d?: string, timeZone?: string) => (d ? new Date(d).toLocaleString('en-IN', { timeZone, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const mins = (s?: number) => (s ? `${Math.floor(s / 60)}m ${s % 60}s` : '');
 
 /** One readable sentence per activity, like "Naim Khan received email on … with subject line: Credential Email". */
@@ -67,6 +70,10 @@ function sentence(a: any, lead: any): ReactNode {
   const who = a.user?.name;
   const name = lead.name;
   const m = a.meta || {};
+  if (m.event === 'studentQuery') return <>{name} submitted a question from the student portal. <G>{a.body}</G></>;
+  if (m.event === 'login') return <>{name} signed in to the student portal at <B>{dt(a.createdAt)}</B>{m.sourceIp && <> from IP address <B>{String(m.sourceIp).replace(/^::ffff:/, '')}</B></>}.</>;
+  if (m.event === 'credentialLink') return <>{name} used the login link in the credential email sent to <B>{m.to}</B>.</>;
+  if (m.event === 'studentProfile') return <ProfileUpdate name={name} meta={m}/>;
   if (m.portal && a.type === 'created') return <>{name} registered via API through <B>{lead.source}</B> with campaign <B>{m.campaign}</B>.</>;
   if (m.portal) return <><B>{a.title}</B> {m.status === 'preview' ? 'saved as a local preview for' : m.status === 'failed' ? 'could not be sent to' : 'sent to'} <B>{m.to}</B>.</>;
   switch (a.type) {
@@ -88,14 +95,15 @@ function sentence(a: any, lead: any): ReactNode {
     case 'email': {
       const subject = a.title.replace(/^Email: /, '');
       if (m.status === 'failed') return <>Email to <B>{m.to || lead.email}</B> with subject line: <B>{subject}</B> <span className="text-red-700">could not be sent{m.error ? `: ${m.error}` : ''}</span>.</>;
-      return <>{name} received email on <B>{m.to || lead.email}</B> with subject line: <B>{subject}</B>{who ? <> sent by {who}</> : m.auto ? <> (automatic)</> : null}{m.attachment && <>, attachment <G>{m.attachment}</G></>}.</>;
+      return <>Email sent to <B>{m.to || lead.email}</B> with subject line: <B>{subject}</B>{who ? <> sent by {who}</> : m.auto ? <> (automatic)</> : null}{m.attachment && <>, attachment <G>{m.attachment}</G></>}.</>;
     }
     case 'sms':
+      if (m.status === 'preview') return <>SMS preview for <B>{m.to || lead.phone}</B>. No SMS gateway was configured.</>;
       if (m.status === 'failed') return <>SMS to <B>{m.to || lead.phone}</B> <span className="text-red-700">could not be sent{m.error ? `: ${m.error}` : ''}</span>.</>;
-      return <>{name} received sms on <B>{m.to || lead.phone}</B>{who && <> sent by {who}</>}.</>;
-    case 'whatsapp': return <>{who || 'Counsellor'} sent a WhatsApp message to {name} on <B>{m.to || lead.phone}</B>.</>;
+      return <>SMS {m.status === 'delivered' || m.deliveredAt ? 'delivered' : 'sent'} to <B>{m.to || lead.phone}</B>{who && <> sent by {who}</>}.</>;
+    case 'whatsapp': return <>{who || 'Counsellor'} {m.status === 'draft' || !m.status ? 'opened a WhatsApp draft for' : 'logged a WhatsApp message for'} {name} on <B>{m.to || lead.phone}</B>.</>;
     case 'followup':
-      return <>{who || 'Counsellor'} scheduled <B>{a.title}</B> for <B>{dt(a.dueAt)}</B>{a.body && <>: <G>{a.body}</G></>}
+      return <>{who || 'Counsellor'} scheduled <B>{a.title}</B> for <B>{dt(a.dueAt, m.timeZone)}{m.endAt && ` – ${dt(m.endAt, m.timeZone)}`}{m.timeZone && ` (${m.timeZone})`}</B>{a.body && <>: <G>{a.body}</G></>}
         {a.doneAt && <span className="text-emerald-700"> — done {dt(a.doneAt)}{a.outcome ? `: ${a.outcome}` : ''}</span>}</>;
     case 'edit': return <>{who || name} updated Lead Profile field: <B>{a.title.replace(/^Details updated: /, '')}</B>.</>;
     case 'application': return <>{who ? <>{who}: </> : <>{name} </>}<B>{a.title}</B>{a.body && <> — <G>{a.body}</G></>}.</>;
@@ -103,6 +111,26 @@ function sentence(a: any, lead: any): ReactNode {
     case 'document': return <>{who || name} — <B>{a.title}</B>{a.body && <>: <G>{a.body}</G></>}.</>;
     default: return <>{a.title}{a.body && <>: {a.body}</>}</>;
   }
+}
+
+const fieldNames = { name: 'Full name', state: 'State', city: 'City', level: 'Program', course: 'Course',
+  qualification: 'Academic qualification', alternate: 'Alternate mobile', programFB: 'Program FB',
+  countryFB: 'Country FB', qualificationFB: 'Qualification FB', cityFB: 'City FB' };
+
+function ProfileUpdate({ name, meta }: { name: string; meta: any }) {
+  const [expanded, setExpanded] = useState(false);
+  return <>
+    {name} updated the lead profile.{' '}
+    <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+      className="font-medium text-blue-600 hover:underline">{expanded ? 'Hide Activity' : 'View Activity'}</button>
+    {expanded && <div className="mt-3 rounded-md bg-canvas p-3 text-sm">
+      <p className="font-medium text-primary">{[meta.level, meta.course, meta.city, meta.state].filter(Boolean).join(' / ')}</p>
+      {meta.changes.length ? <dl className="mt-2 space-y-2">{meta.changes.map(({ key, from, to }) =>
+        <div key={key} className="flex flex-wrap gap-x-3"><dt className="font-medium">{fieldNames[key] || key}</dt>
+          <dd className="break-words"><G>{String(from || 'Not set')}</G> → {String(to || 'Cleared')}</dd></div>)}</dl>
+        : <p>The student confirmed the existing details.</p>}
+    </div>}
+  </>;
 }
 
 /** The body of an email / SMS / WhatsApp can be long: shown on demand. */
@@ -122,23 +150,23 @@ export function TimelineList({ acts, lead, onDone, empty = 'Nothing here yet' }:
   return (
     <ol className="relative">
       {acts.map((a, i) => {
-        const Icon = ICON[a.type] || StickyNote;
+        const Icon = a.meta?.event === 'login' ? LogIn : ICON[a.type] || StickyNote;
         const p = points(a);
         const d = new Date(a.createdAt);
         const open = a.type === 'followup' && !a.doneAt;
         const late = open && new Date(a.dueAt) < new Date();
         return (
-          <li key={a._id} className="grid grid-cols-[92px_36px_1fr] gap-x-3">
-            <div className="pt-2.5 text-right leading-tight">
+          <li key={a._id} className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-2 sm:grid-cols-[92px_36px_minmax(0,1fr)] sm:gap-x-3">
+            <div className="col-start-2 row-start-1 flex items-center gap-2 py-1 leading-tight sm:col-start-1 sm:block sm:pt-2.5 sm:text-right">
               <p className="text-[13px] text-ink">{d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
-              <p className="mt-1 text-[12px] text-ink-soft">{d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</p>
+              <p className="text-[12px] text-ink-soft sm:mt-1">{d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</p>
             </div>
-            <div className="relative flex justify-center">
+            <div className="relative col-start-1 row-span-2 row-start-1 flex justify-center sm:col-start-2 sm:row-span-1">
               {i < acts.length - 1 && <span className="absolute bottom-0 top-0 w-px bg-primary-100" aria-hidden />}
               <span className={`relative z-[1] mt-1.5 flex h-8 w-8 items-center justify-center rounded-full ring-4 ring-white ${late ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'}`}><Icon size={15} /></span>
             </div>
-            <div className="pb-2.5">
-              <div className="flex items-start justify-between gap-4 rounded-md border border-primary-100 bg-white px-4 py-2.5 text-[14px] text-ink">
+            <div className="col-start-2 row-start-2 min-w-0 pb-2.5 [overflow-wrap:anywhere] sm:col-start-3 sm:row-start-1">
+              <div className="flex items-start justify-between gap-2 rounded-md border border-primary-100 bg-white px-2 sm:gap-4 sm:px-4 py-2.5 text-[14px] text-ink">
                 <div className="min-w-0">
                   {sentence(a, lead)}
                   {COMM_TYPES.includes(a.type) && <MessageBody body={a.body} />}

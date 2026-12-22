@@ -16,7 +16,7 @@ export const TAB_LABELS: Record<string, string> = {
   details: 'Lead Details', timeline: 'Timeline', calendar: 'Follow-ups', notes: 'Notes', comm: 'Communication Logs', docs: 'Documents', calls: 'Call Logs',
 };
 export const ACTION_LABELS: Record<string, string> = {
-  stage: 'Change Stage', event: 'Add Event', note: 'Add Note', email: 'Communicate (Email)', call: 'Call', whatsapp: 'WhatsApp', sms: 'SMS',
+  stage: 'Change Stage', event: 'Add Event', note: 'View Notes', email: 'Communicate (Email)', call: 'Call', whatsapp: 'WhatsApp', sms: 'SMS',
   logcall: 'Log a Call', reassign: 'Re-assign Lead', applink: 'Send Apply / Payment Link', edit: 'Edit Details',
 };
 export const CARD_LABELS: Record<string, string> = {

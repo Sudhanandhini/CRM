@@ -34,7 +34,7 @@ export default function Profile() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Details">
           <dl className="divide-y divide-primary-50">
-            {rows.map(([k, v]) => <div key={k} className="grid grid-cols-[140px_1fr] py-2"><dt className="text-ink-soft">{k}</dt><dd>{v}</dd></div>)}
+            {rows.map(([k, v]) => <div key={k} className="grid gap-1 py-2 [overflow-wrap:anywhere] sm:grid-cols-[140px_1fr]"><dt className="text-ink-soft">{k}</dt><dd>{v}</dd></div>)}
           </dl>
           <div className="mt-4 flex items-end gap-3">
             <Field label="Phone" className="flex-1"><PhoneInput value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>

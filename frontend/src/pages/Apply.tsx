@@ -4,6 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Upload, Trash2, Printer, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
 import api, { fileUrl } from '../api';
 import { Button, Field, Input, Textarea, Select, Loading, inr, fmtDateTime, toast, errMsg } from '../components/ui';
+import DeveloperCredit from '../components/DeveloperCredit';
 import { Wordmark } from '../components/Layout';
 import type { FormField } from './leads/shared';
 
@@ -12,7 +13,7 @@ declare global { interface Window { Razorpay?: any } }
 function Shell({ institution, wide, children }: { institution?: string; wide?: boolean; children: ReactNode }) {
   const w = wide ? 'max-w-5xl' : 'max-w-3xl';
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="flex min-h-screen flex-col bg-canvas">
       <header className="border-b-[3px] border-sand bg-primary">
         <div className={`mx-auto flex ${w} items-center justify-between px-4 py-4`}>
           <span className="font-serif text-lg font-semibold text-white">{institution || 'Admissions'}</span>
@@ -20,7 +21,8 @@ function Shell({ institution, wide, children }: { institution?: string; wide?: b
           <span className="text-xs text-primary-200">Powered by <Wordmark light /></span>
         </div>
       </header>
-      <main className={`mx-auto ${w} px-4 py-8`}>{children}</main>
+      <main className={`mx-auto w-full flex-1 ${w} px-4 py-8`}>{children}</main>
+      <DeveloperCredit />
     </div>
   );
 }
@@ -189,7 +191,7 @@ export default function Apply() {
     return (
       <Shell institution={form.institution}>
         <div className="panel p-6">
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3 [overflow-wrap:anywhere]">
             <CheckCircle2 className="mt-1 shrink-0 text-emerald-600" />
             <div>
               <h1 className="text-[24px] font-semibold">Application {app.applicationNo}</h1>
@@ -211,9 +213,9 @@ export default function Apply() {
           </div>
           {paid && (
             <div className="mt-6 rounded-md bg-sand-50 p-4 ring-1 ring-sand-200">
-              <div className="flex items-center justify-between"><h2 className="text-base font-semibold">Payment receipt</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">Payment receipt</h2>
                 <Button size="sm" variant="secondary" onClick={() => window.print()}><Printer size={14} />Print</Button></div>
-              <dl className="mt-2 grid grid-cols-[140px_1fr] gap-y-1 text-sm">
+              <dl className="mt-2 grid gap-y-1 text-sm [overflow-wrap:anywhere] sm:grid-cols-[140px_1fr]">
                 <dt className="text-ink-soft">Receipt</dt><dd>{app.payment.receiptNo}</dd>
                 <dt className="text-ink-soft">Amount</dt><dd>{inr(app.fee)}</dd>
                 <dt className="text-ink-soft">Paid on</dt><dd>{fmtDateTime(app.payment.paidAt)}</dd>

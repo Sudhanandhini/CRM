@@ -36,7 +36,10 @@ New Mithila programme enquiries require email, Indian mobile and consent. The we
 forwards the programme URL in `landing_page`. The CRM uses that URL to start registration.
 Students sign in at `APP_URL/student` with their email and a temporary password valid
 for 24 hours. They can request a replacement from the sign-in page when it expires.
-The application opens after email verification. Codes expire in five minutes, allow
+After email verification, Save & Continue records the profile and opens `/welcome`.
+Start Your Application creates the draft. Returning students can resume the same draft.
+The CRM timeline records profile changes separately from application starts.
+Verification codes expire in five minutes, allow
 five attempts and have a one-minute resend delay. Student sessions last two hours.
 
 To use Gmail for student credentials and email verification only, set

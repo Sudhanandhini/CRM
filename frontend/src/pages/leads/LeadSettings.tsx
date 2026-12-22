@@ -39,9 +39,9 @@ function OwnersTab({ cfg, setCfg }: { cfg: LeadConfig; setCfg: (c: LeadConfig) =
         {!owners.length ? <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">No owners yet. New leads stay unassigned until you add at least one.</p> : (
           <ol className="divide-y divide-primary-50 rounded-md border border-primary-100">
             {owners.map((o, i) => (
-              <li key={o.user._id} className="flex items-center gap-3 px-3 py-2">
+              <li key={o.user._id} className="flex flex-wrap items-center gap-3 px-3 py-2">
                 <span className="w-5 text-right text-sm text-ink-faint">{i + 1}</span>
-                <span className="min-w-0 flex-1"><span className="block font-medium">{o.user.name}</span><span className="block truncate text-xs text-ink-faint">{o.user.email}</span></span>
+                <span className="min-w-0 flex-1 basis-[65%] sm:basis-0"><span className="block font-medium [overflow-wrap:anywhere]">{o.user.name}</span><span className="block truncate text-xs text-ink-faint">{o.user.email}</span></span>
                 <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" className="h-4 w-4 accent-[#062a52]" checked={o.active}
                   onChange={(e) => setCfg({ ...cfg, owners: owners.map((x, j) => (j === i ? { ...x, active: e.target.checked } : x)) })} />{o.active ? 'Taking leads' : 'On leave'}</label>
                 <button disabled={i === 0} onClick={() => move(i, -1)} className="p-1 text-ink-faint disabled:opacity-30" aria-label="Move up"><ArrowUp size={14} /></button>
@@ -202,7 +202,7 @@ document.getElementById('vq-enquiry').addEventListener('submit', async (e) => {
           <ul className="mb-4 divide-y divide-primary-50 rounded-md border border-primary-100">
             {cfg.apiKeys.map((k) => (
               <li key={k._id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
-                <span className="min-w-0 flex-1"><span className="font-medium">{k.name}</span> <span className="text-ink-faint">source: {k.source}</span>
+                <span className="min-w-0 flex-1 basis-[65%] sm:basis-0"><span className="font-medium">{k.name}</span> <span className="text-ink-faint">source: {k.source}</span>
                   <span className="block font-mono text-xs text-ink-faint">{k.prefix}…  {k.lastUsedAt ? `last used ${fmtDateTime(k.lastUsedAt)}` : 'never used'}</span></span>
                 {admin && <Button size="sm" variant="danger" onClick={() => revoke(k)}>Revoke</Button>}
               </li>

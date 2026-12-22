@@ -3,6 +3,7 @@ import { Router } from 'express';
 import fs from 'fs/promises';
 import ExcelJS from 'exceljs';
 import Lead, { LeadActivity, LeadView } from '../models/Lead.js';
+import { followUpTime } from '../utils/followUpTime.js';
 import LeadConfig, { DEFAULT_FORM_FIELDS } from '../models/LeadConfig.js';
 import Application from '../models/Application.js';
 import User from '../models/User.js';
@@ -76,8 +77,7 @@ const publicConfig = (cfg: AnyDoc) => {
 };
 
 r.get('/config', allow('admin', 'manager', 'counsellor', 'accounts'), ah(async (_req, res) => {
-  const cfg = await LeadConfig.findOne({ key: 'main' }).populate('owners.user', OWNER_SEL).populate('rules.owners', 'name')
-    || await LeadConfig.getMain();
+  const cfg = await (await LeadConfig.getMain()).populate([{ path: 'owners.user', select: OWNER_SEL }, { path: 'rules.owners', select: 'name' }]);
   res.json(publicConfig(cfg));
 }));
 
@@ -419,7 +419,15 @@ r.get('/:id', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
   ]);
   const student = await Student.findOne({ lead: lead._id });
   const portal = student && matches(student, lead) ? { emailVerified: student.emailVerified } : null;
-  res.json({ lead, activities, application, portal });
+  // Preserve the full communication history when other timeline events fill the 500-row window.
+  const communications = activities.length === 500
+    ? await LeadActivity.find({ lead: lead._id, type: { $in: ['email', 'sms', 'whatsapp'] } })
+        .sort({ createdAt: -1, _id: -1 }).populate('user', 'name').lean()
+    : undefined;
+  const history = activities.length === 500
+    ? await LeadActivity.find({ lead: lead._id, type: { $in: ['stage', 'note'] } }).sort({ createdAt: -1, _id: -1 }).populate('user', 'name').lean()
+    : undefined;
+  res.json({ lead, activities, application, portal, communications, history });
 }));
 
 const EDITABLE = ['name', 'email', 'phone', 'country', 'state', 'city', 'level', 'course', 'source', 'medium', 'campaign', 'remark'];
@@ -436,20 +444,33 @@ r.put('/:id', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
 
 r.put('/:id/stage', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
   const lead = await leadFor(req, req.params.id);
-  const { stage, subStage, remark, followUpAt, followUpTitle } = req.body;
+  const { stage, subStage, followUpAt, followUpEndAt, followUpTitle, timeZone = 'Asia/Kolkata', owner } = req.body;
+  const remark = typeof req.body.remark === 'string' ? req.body.remark.trim() : '';
   const cfg = await LeadConfig.getMain();
   const def = cfg.stages.find((s) => s.name === stage);
   if (!def) throw new HttpError(400, 'Choose a valid stage');
-  if (!String(remark || '').trim()) throw new HttpError(400, 'Add a remark explaining the change');
+  if (!remark || remark.length > 1024) throw new HttpError(400, 'Enter a remark of up to 1024 characters');
+  if (subStage && !def.subStages.includes(subStage) && !(subStage === 'NA' && !def.subStages.length)) throw new HttpError(400, 'Choose a sub stage for this stage');
+  if (followUpEndAt && !followUpAt) throw new HttpError(400, 'Choose a follow-up start date');
+  if (stage === 'Closed' && followUpAt) throw new HttpError(400, 'Closed leads cannot have a new follow-up');
+  const dueAt = followUpAt ? followUpTime(followUpAt, timeZone) : null;
+  const endAt = followUpEndAt ? followUpTime(followUpEndAt, timeZone) : null;
+  if (dueAt && endAt && endAt <= dueAt) throw new HttpError(400, 'Follow-up end must be after the start');
+  const reassign = owner !== undefined && owner !== String(lead.owner || '');
+  if (reassign) {
+    if (!isManager(req)) throw new HttpError(403, 'You cannot reassign this lead');
+    if (!cfg.owners.some(o => String(o.user) === owner) || !await User.exists({ _id: owner, active: true })) throw new HttpError(400, 'Choose an active lead owner');
+  }
   const from = `${lead.stage} / ${lead.subStage}`;
   Object.assign(lead, { stage, subStage: subStage || def.subStages[0] || 'NA', remark });
   await lead.save();
   await logActivity(lead, 'stage', `Stage changed to ${lead.stage} / ${lead.subStage}`, { user: req.user._id, body: remark, meta: { from, to: `${lead.stage} / ${lead.subStage}` } });
+  if (reassign) await assignLead(lead, owner, { by: req.user._id });
   if (stage === 'Closed') {
     // Closing a lead cancels its open follow-ups.
     await LeadActivity.updateMany({ lead: lead._id, type: 'followup', doneAt: null }, { doneAt: new Date(), outcome: 'Cancelled (lead closed)' });
   }
-  if (followUpAt) await LeadActivity.create({ lead: lead._id, type: 'followup', title: followUpTitle || 'Call back', dueAt: new Date(followUpAt), user: req.user._id });
+  if (dueAt) await LeadActivity.create({ lead: lead._id, type: 'followup', title: followUpTitle || 'Call back', dueAt, meta: { endAt, timeZone }, user: req.user._id });
   await refreshNextFollowUp(lead._id);
   res.json(await Lead.findById(lead._id).populate('owner', OWNER_SEL));
 }));
@@ -477,7 +498,7 @@ r.post('/:id/activities', allow('admin', 'manager', 'counsellor'), ah(async (req
     a = await logActivity(lead, 'call', `${direction === 'incoming' ? 'Incoming' : 'Outgoing'} call: ${outcome}`, {
       user: req.user._id, body, meta: { outcome, direction, duration: Number(duration) || 0 } });
   } else if (type === 'whatsapp') {
-    a = await logActivity(lead, 'whatsapp', 'WhatsApp message sent', { user: req.user._id, body, meta: { to: lead.phone } });
+    a = await logActivity(lead, 'whatsapp', 'WhatsApp draft opened', { user: req.user._id, body, meta: { to: lead.phone, status: 'draft' } });
   } else throw new HttpError(400, 'Unknown activity type');
   res.status(201).json(a);
 }));
@@ -520,9 +541,10 @@ r.post('/:id/sms', allow('admin', 'manager', 'counsellor'), ah(async (req, res) 
   const lead = await leadFor(req, req.params.id);
   if (!lead.phone) throw new HttpError(400, 'This lead has no mobile number');
   if (!String(req.body.body || '').trim()) throw new HttpError(400, 'Write the message');
-  let status = 'sent'; let error;
+  let status = process.env.SMS_API_URL ? 'sent' : 'preview'; let error;
   try { if (!(await sendSms(lead.phone, req.body.body))) status = 'failed'; } catch (e) { status = 'failed'; error = e.message; }
-  const a = await logActivity(lead, 'sms', 'SMS sent', { user: req.user._id, body: req.body.body, meta: { to: lead.phone, status, error } });
+  const a = await logActivity(lead, 'sms', status === 'preview' ? 'SMS preview' : status === 'failed' ? 'SMS failed' : 'SMS sent', { user: req.user._id, body: req.body.body, meta: { to: lead.phone, status, error } });
+  if (status === 'failed') throw new HttpError(502, 'SMS could not be sent');
   res.status(201).json(a);
 }));
 

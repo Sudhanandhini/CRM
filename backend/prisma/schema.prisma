@@ -256,6 +256,7 @@ model Student {
   phone          String    @unique
   password       String
   passwordOrderTag String?
+  profileCompletedAt DateTime?
   temporaryUntil DateTime?
   session        String?
   sessionUntil   DateTime?

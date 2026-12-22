@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthState } from '../context/AuthContext';
 import { Button, Field, Input } from '../components/ui';
+import DeveloperCredit from '../components/DeveloperCredit';
 import { Wordmark } from '../components/Layout';
 
 const DEMO = [
@@ -41,7 +42,7 @@ export default function Login() {
             Leads from your website, Facebook, Google Ads and portals land in one list, go to counsellors in turn, and are followed up until the student applies and pays online.
           </p>
         </div>
-        <p className="relative mt-10 text-xs text-primary-300">Manithas Technology Pvt Ltd</p>
+        <DeveloperCredit className="relative mt-10 self-start !items-start !px-0" />
       </div>
 
       <div className="flex items-center justify-center bg-white px-6 py-12">
@@ -68,6 +69,7 @@ export default function Login() {
               ))}
             </div>
           </div>
+          <DeveloperCredit className="mt-8 rounded-lg lg:hidden" />
         </div>
       </div>
     </div>

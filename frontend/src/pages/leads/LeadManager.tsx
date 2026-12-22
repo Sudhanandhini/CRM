@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useFetch, Button, Modal, Field, Input, Textarea, Select, Loading, Empty, fmtDateTime, toast, errMsg } from '../../components/ui';
 import { DeletedItems } from '../../components/listTools';
 import { useLeadConfig, useIsManager, StageBadge, LeadTabs, waLink } from './shared';
-import { MultiFilter, DateFilter, DATE_PRESETS, Menu, MenuItem } from './filterControls';
+import { MultiFilter, DateFilter, DATE_PRESETS, Menu, MenuItem, usePopover } from './filterControls';
 
 type Filters = Record<string, string>;
 const BLANK_FILTERS: Filters = { q: '', range: '', from: '', to: '', stage: '', subStage: '', owner: '', source: '', campaign: '', level: '', course: '', country: '', state: '', city: '', medium: '', followUp: '', payment: '', applied: '', reenquiry: '' };
@@ -14,6 +14,18 @@ const QUICK = ['range', 'from', 'to', 'stage', 'owner', 'source', 'medium'];
 const MORE = ['subStage', 'level', 'course', 'country', 'state', 'city', 'campaign'];
 const syncFmt = (d?: string) => (d ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(' at ', ' ') : '-');
 const AUTO_SYNC_MS = 120000; // refresh the grid every 2 minutes while the tab is open
+
+function openLeadWindow(id: string) {
+  const width = Math.min(window.screen.availWidth, 1600);
+  const height = Math.min(window.screen.availHeight, 1000);
+  const details = window.open(`/leads/${encodeURIComponent(id)}`, '_blank', `popup=yes,width=${width},height=${height}`);
+  if (!details) {
+    toast('Allow pop-ups for this site to open Lead Details in a new window.', 'error');
+    return;
+  }
+  // The new window inherits the list's session history for Previous/Next.
+  details.opener = null;
+}
 
 // Columns of the lead grid; users choose which to show (remembered in this browser).
 const COLUMNS: { key: string; label: string; sort?: string; render: (l: any, cfg: any) => any }[] = [
@@ -145,13 +157,14 @@ export default function LeadManager() {
   const [draft, setDraft] = useState<Filters | null>(null); // advanced filter being edited
   const [qText, setQText] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
-  const [showFilters, setShowFilters] = useState(true);
+  const [showFilters, setShowFilters] = useState(() => window.innerWidth >= 640);
   const [showMore, setShowMore] = useState(false);
   const [showTotal, setShowTotal] = useState(false);
   const [limit, setLimit] = useState(20);
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'createdAt', dir: 'desc' });
   const [cols, setCols] = useState<string[]>(readCols);
   const [colPicker, setColPicker] = useState(false);
+  const columnsRef = usePopover(colPicker, () => setColPicker(false));
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [modal, setModal] = useState<'' | 'add' | 'import' | 'view' | 'bulk-assign' | 'bulk-stage'>('');
   const [bulk, setBulk] = useState<any>({});
@@ -252,7 +265,7 @@ export default function LeadManager() {
   const owners = [{ value: 'none', label: 'Not assigned' }, ...config.owners.map((o) => ({ value: o.user._id, label: o.user.name }))];
   // Sticky (frozen) first columns: checkbox + Registered Name stay put while the grid scrolls sideways.
   const stickA = 'sticky left-0 z-10 w-11 min-w-[44px]';
-  const stickB = 'sticky left-[44px] z-10 min-w-[190px] max-w-[220px] shadow-[6px_0_6px_-6px_rgba(6,42,82,.18)]';
+  const stickB = 'sm:sticky sm:left-[44px] sm:z-10 min-w-[190px] max-w-[220px] shadow-[6px_0_6px_-6px_rgba(6,42,82,.18)]';
 
   return (
     <>
@@ -264,15 +277,15 @@ export default function LeadManager() {
           <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-600"><Users size={20} /></span>
           <h1 className="font-sans text-[20px] font-semibold text-ink">Lead Manager</h1>
         </div>
-        <div className="flex items-center rounded-md border border-primary-100 bg-white">
-          <label className="flex items-center gap-1.5 pl-3 text-[14px]">
+        <div className="flex max-w-full items-center rounded-md border border-primary-100 bg-white">
+          <label className="flex min-w-0 items-center gap-1.5 pl-3 text-[14px]">
             <Bookmark size={14} className="text-ink-soft" />
-            <select aria-label="Saved view" value={viewId} onChange={(e) => applyView(e.target.value)} className="max-w-[170px] cursor-pointer bg-transparent py-2 pr-1 text-[14px] focus:outline-none">
+            <select aria-label="Saved view" value={viewId} onChange={(e) => applyView(e.target.value)} className="min-w-0 max-w-[170px] cursor-pointer bg-transparent py-2 pr-1 text-[14px] focus:outline-none">
               <option value="">{manager ? 'All leads' : 'My leads'}</option>
               {(views.data || []).map((v) => <option key={v._id} value={v._id}>{v.name}{v.shared ? ' (shared)' : ''}</option>)}
             </select>
           </label>
-          <button type="button" onClick={() => { setViewName({ name: '', shared: false }); setModal('view'); }} className="flex items-center gap-1.5 border-l border-primary-100 px-3 py-2 text-[14px] text-blue-600 hover:bg-blue-50">
+          <button type="button" onClick={() => { setViewName({ name: '', shared: false }); setModal('view'); }} className="flex shrink-0 items-center gap-1.5 border-l border-primary-100 px-3 py-2 text-[14px] text-blue-600 hover:bg-blue-50">
             <Bookmark size={14} />Save View
           </button>
         </div>
@@ -282,18 +295,18 @@ export default function LeadManager() {
           <button type="button" onClick={sync} aria-label="Sync now" className="ml-1 rounded p-1.5 text-blue-600 hover:bg-blue-50"><RefreshCw size={15} className={loading ? 'animate-spin' : ''} /></button>
         </div>
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="flex w-full flex-wrap items-center gap-1 sm:ml-auto sm:w-auto">
           {searchOpen && (
-            <div className="relative">
-              <Input autoFocus type="search" placeholder="Search name, email, mobile, city" value={qText} onChange={(e) => setQText(e.target.value)} className="!w-64 !py-1.5 pr-7" />
+            <div className="relative basis-full sm:basis-auto">
+              <Input autoFocus type="search" placeholder="Search name, email, mobile, city" value={qText} onChange={(e) => setQText(e.target.value)} className="!w-full sm:!w-64 !py-1.5 pr-7" />
               {qText && <button type="button" onClick={() => setQText('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-faint" aria-label="Clear search"><X size={14} /></button>}
             </div>
           )}
           <button type="button" className={`${iconBtn} ${searchOpen || filters.q ? 'bg-blue-50 text-blue-600' : ''}`} onClick={() => setSearchOpen(!searchOpen)} aria-label="Search" title="Search"><Search size={18} /></button>
-          <div className="relative">
+          <div ref={columnsRef} className="relative">
             <button type="button" className={`${iconBtn} ${colPicker ? 'bg-blue-50 text-blue-600' : ''}`} onClick={() => setColPicker(!colPicker)} aria-expanded={colPicker} aria-label="Columns" title="Columns"><Columns3 size={18} /></button>
             {colPicker && (
-              <div className="absolute right-0 z-40 mt-1 w-60 rounded-lg bg-white p-2 shadow-xl ring-1 ring-primary-100">
+              <div className="absolute right-0 z-40 mt-1 max-h-[60vh] w-60 overflow-y-auto rounded-lg bg-white p-2 shadow-xl ring-1 ring-primary-100">
                 <p className="px-2 pb-1 text-xs font-medium text-ink-faint">Columns (Registered Name is always shown)</p>
                 {COLUMNS.map((c) => (
                   <label key={c.key} className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-blue-50">
@@ -310,7 +323,7 @@ export default function LeadManager() {
           {manager && <button type="button" className={iconBtn} onClick={() => download('/leads/export', Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && k !== 'range')), 'leads').catch(errMsg)} aria-label="Download Excel" title="Download Excel"><Download size={18} /></button>}
           {manager && <DeletedItems base="/leads" title="Deleted leads" onRestored={reload} name={(l) => l.name}
             label={(l) => <><p className="font-medium">{l.name}</p><p className="text-xs text-ink-faint">{l.phone} {l.source} {l.owner?.name ? `| ${l.owner.name}` : ''}</p></>} />}
-          <div className="ml-1 flex overflow-hidden rounded-md bg-blue-600 text-white">
+          <div className="ml-auto flex rounded-md bg-blue-600 sm:ml-1 text-white">
             <button type="button" onClick={() => setModal('add')} className="px-4 py-2 text-[14px] font-medium hover:bg-blue-700">Add Lead</button>
             {manager && (
               <Menu align="right" button={(toggle) => <button type="button" onClick={toggle} className="h-full border-l border-blue-400 px-2 hover:bg-blue-700" aria-label="More add options"><ChevronDown size={16} /></button>}>
@@ -387,19 +400,25 @@ export default function LeadManager() {
                 {items.map((l) => {
                   const fresh = l.stage === 'Untouched' && !l.firstContactAt;
                   return (
-                    <tr key={l._id} className="group cursor-pointer [&>td]:border-b [&>td]:border-primary-50 [&>td]:bg-white [&>td]:px-4 [&>td]:py-3.5 [&>td]:align-middle hover:[&>td]:bg-[#f5f8ff]" onClick={() => nav(`/leads/${l._id}`)}>
+                    <tr key={l._id} className="group cursor-pointer [&>td]:border-b [&>td]:border-primary-50 [&>td]:bg-white [&>td]:px-4 [&>td]:py-3.5 [&>td]:align-middle hover:[&>td]:bg-[#f5f8ff]" onClick={() => openLeadWindow(l._id)}>
                       <td className={`${stickA} !px-3 ${fresh ? 'shadow-[inset_3px_0_0_#dc2626]' : ''}`} onClick={(e) => e.stopPropagation()} title={fresh ? 'Not contacted yet' : undefined}>
                         <input type="checkbox" aria-label={`Select ${l.name}`} className="h-4 w-4 accent-blue-600" checked={selected.has(l._id)}
                           onChange={() => { const st = new Set(selected); if (st.has(l._id)) st.delete(l._id); else st.add(l._id); setSelected(st); }} />
                       </td>
                       <td className={stickB}>
                         <div className="flex items-center justify-between gap-2">
-                          <Link to={`/leads/${l._id}`} onClick={(e) => e.stopPropagation()} title={l.name} className="truncate font-medium text-blue-600 hover:underline">{l.name}</Link>
+                          <Link to={`/leads/${l._id}`} target="_blank" rel="noopener" title={`${l.name} (opens in a new window)`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                              e.preventDefault();
+                              openLeadWindow(l._id);
+                            }} className="truncate font-medium text-blue-600 hover:underline">{l.name}</Link>
                           <span className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
                             {l.enquiries > 1 && <span className="mr-1 rounded bg-sand-100 px-1 text-[11px] text-sand-600" title="Enquired more than once">×{l.enquiries}</span>}
                             <Menu align="left" button={(toggle) => <button type="button" onClick={toggle} className="rounded p-1 text-ink-soft hover:bg-primary-50" aria-label={`Actions for ${l.name}`}><MoreVertical size={16} /></button>}>
                               {(close) => <>
-                                <MenuItem onClick={() => { close(); nav(`/leads/${l._id}`); }}><ExternalLink size={14} />Open lead</MenuItem>
+                                <MenuItem onClick={() => { close(); openLeadWindow(l._id); }}><ExternalLink size={14} />Open lead</MenuItem>
                                 {l.phone && <MenuItem onClick={() => { close(); window.location.href = `tel:${l.phone}`; }}><Phone size={14} />Call {l.phone}</MenuItem>}
                                 {l.phone && <MenuItem onClick={() => { close(); window.open(waLink(l.phone), '_blank', 'noopener'); }}><MessageCircle size={14} />WhatsApp</MenuItem>}
                                 {l.phone && <MenuItem onClick={() => { close(); navigator.clipboard?.writeText(l.phone).then(() => toast('Mobile number copied')); }}><Copy size={14} />Copy mobile</MenuItem>}

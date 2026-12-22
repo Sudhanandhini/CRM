@@ -18,8 +18,9 @@ import LeadAnalytics from './pages/leads/LeadAnalytics';
 import LeadSettings from './pages/leads/LeadSettings';
 import FormDesk from './pages/FormDesk';
 import Documents from './pages/Documents';
-const StudentPortal = lazy(() => import('./pages/StudentPortal'));
 import Apply from './pages/Apply';
+
+const StudentPortal = lazy(() => import('./pages/StudentPortal'));
 
 // `section`: if the admin granted it to this user's role (Permissions page), the page opens with admin access.
 function Guard({ roles, section, children }: { roles?: Role[]; section?: string; children: ReactNode }) {
@@ -34,7 +35,7 @@ const LEAD_ROLES: Role[] = ['admin', 'manager', 'counsellor'];
 export default function App() {
   const { user, ready } = useAuthState();
   const { pathname } = useLocation();
-  if (pathname === '/student' || pathname === '/student/') return <Suspense fallback={<Loading />}><StudentPortal /></Suspense>;
+  if (['/student', '/student/', '/welcome', '/welcome/'].includes(pathname)) return <Suspense fallback={<Loading />}><StudentPortal /></Suspense>;
   // Form Desk for students works without signing in
   if (pathname === '/apply' || pathname.startsWith('/apply/')) {
     return <Routes><Route path="/apply" element={<Apply />} /><Route path="/apply/:token" element={<Apply />} /></Routes>;

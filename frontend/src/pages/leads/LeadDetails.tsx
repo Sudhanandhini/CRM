@@ -1,3 +1,5 @@
+import StageDrawer from './StageDrawer';
+import { communicationSummary, isSent } from './communicationSummary';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -45,12 +47,40 @@ function StatGroup({ title, rows }: { title: string; rows: [string, number][] })
     </div>
   );
 }
-function SummaryCard({ value, label, color }: { value: ReactNode; label: string; color: string }) {
-  return (
-    <div className={`rounded-md border border-b-[3px] border-primary-100 bg-white px-4 py-4 text-center ${color}`}>
-      <p className="text-[20px] font-medium text-ink">{value}</p><p className="mt-0.5 text-[13px] text-ink">{label}</p>
-    </div>
-  );
+const accents = ['border-b-emerald-500', 'border-b-purple-500', 'border-b-amber-500', 'border-b-red-500', 'border-b-emerald-500'];
+function SummaryRow({ title, metrics }: { title: string; metrics: [string, number | string | null][] }) {
+  return <section className="mb-8" aria-label={title}>
+    <h3 className="mb-2 text-sm font-medium text-ink-soft">{title}</h3>
+    <dl className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,115px),1fr))] gap-2.5">
+      {metrics.map(([label, value], index) => (
+        <div key={label} className={'flex min-h-20 flex-col-reverse items-center justify-center gap-1 rounded-md border border-b-2 border-primary-100 bg-white px-2 py-3 text-center ' + accents[index]}>
+          <dt className="text-[13px] text-ink">{label}</dt>
+          <dd className="text-xl font-medium text-primary" title={value == null ? 'No tracking data available' : undefined}>
+            {value ?? <span aria-label="No tracking data">&mdash;</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  </section>;
+}
+
+function CommunicationSummary({ messages }: { messages: any[] }) {
+  const { email, sms, whatsapp } = communicationSummary(messages);
+  return <>
+    <SummaryRow title="Email Summary" metrics={[
+      ['Email Sent', email.sent], ['Open Rate', email.openRate], ['Click Rate', email.clickRate], ['Email Bounced', email.bounced],
+    ]}/>
+    <SummaryRow title="SMS Summary" metrics={[['SMS Sent', sms.sent], ['SMS Delivered', sms.delivered]]}/>
+    <SummaryRow title="WhatsApp Summary" metrics={[
+      ['WhatsApp Sent', whatsapp.sent], ['WhatsApp Delivered', whatsapp.delivered], ['Click Rate', whatsapp.clickRate],
+      ['Unsubscribe Rate', whatsapp.unsubscribeRate], ['Auto Reply', whatsapp.replies],
+    ]}/>
+    <details className="-mt-3 mb-5 text-xs leading-5 text-ink-soft">
+      <summary className="cursor-pointer">A dash means tracking data is unavailable. View sending details</summary>
+      <p className="mt-2">Automatic emails {email.automatic} &middot; Team emails {email.team} &middot; Failed emails {email.failed} &middot; Failed SMS {sms.failed}</p>
+      <p>Rates use recorded events for messages sent in the selected period. Each email counts once, including repeat sign-ins from its login link. Previews and WhatsApp drafts are excluded.</p>
+    </details>
+  </>;
 }
 
 function LeadDocuments({ lead, onChange }: { lead: any; onChange: () => void }) {
@@ -141,8 +171,8 @@ export default function LeadDetails() {
   const lead = data?.lead;
   useEffect(() => {
     if (!lead) return;
-    setForm({ stage: lead.stage, subStage: lead.subStage, remark: '', followUpAt: '', followUpTitle: 'Call back', outcome: 'Connected', duration: '', direction: 'outgoing', callBody: '',
-      dueAt: inHours(24), fuTitle: 'Call back', fuBody: '', note: '' });
+    setForm({ outcome: 'Connected', duration: '', direction: 'outgoing', callBody: '',
+      dueAt: inHours(24), fuTitle: 'Call back', fuBody: '' });
   }, [lead?._id, lead?.stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading && !data) return <Loading />;
@@ -151,14 +181,16 @@ export default function LeadDetails() {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const run = async (key: string, fn: () => Promise<any>, ok: string) => {
     setBusy(key);
-    try { await fn(); toast(ok); reload(); return true; } catch (e) { errMsg(e); return false; } finally { setBusy(''); }
+    try { await fn(); if (ok) toast(ok); reload(); return true; } catch (e) { errMsg(e); return false; } finally { setBusy(''); }
   };
   const all: any[] = data.activities || [];
   const app = data.application;
-  const stageDef = config.stages.find((s) => s.name === form.stage);
+  const history = data.history ?? all;
+  const notes = history.filter(a => a.type === 'note' || (a.type === 'stage' && a.body?.trim()));
   const openFollowUps = all.filter((a) => a.type === 'followup' && !a.doneAt).sort((a, b) => +new Date(a.dueAt) - +new Date(b.dueAt));
   const count = (type: string, pred: (a: any) => boolean = () => true) => all.filter((a) => a.type === type && pred(a)).length;
-  const sent = (a) => a.meta?.status !== 'failed';
+  const messages = data.communications ?? all.filter(a => COMM_TYPES.includes(a.type));
+  const sentCount = (type: string) => messages.filter(a => a.type === type && isSent(a)).length;
   const score = leadScore(all);
 
   // Previous / next lead from the last Lead Manager list
@@ -173,7 +205,7 @@ export default function LeadDetails() {
   const verified = !!portal?.emailVerified;
   const check = (value: unknown) => portal && <span className={value ? 'text-emerald-600' : 'text-red-600'} title={value ? 'Verified' : 'Unverified'}>{value ? '\u2713' : '\u00d7'}</span>;
   const steps: [string, boolean][] = portal ? [
-    ['Unverified', !verified], ['Verified', verified], ['Application Started', !!app],
+    ['Unverified', true], ['Verified', verified], ['Application Started', !!app],
     ['Payment Approved', app?.payment?.status === 'paid' || lead.payment === 'paid'],
     ['Application Submitted', !!app?.submittedAt],
   ] : [
@@ -184,15 +216,12 @@ export default function LeadDetails() {
     ['Payment Approved', app?.payment?.status === 'paid' || lead.payment === 'paid'],
   ];
 
-  const saveStage = () => run('stage', () => api.put(`/leads/${id}/stage`, { stage: form.stage, subStage: form.subStage, remark: form.remark,
-    followUpAt: form.followUpAt ? new Date(form.followUpAt).toISOString() : undefined, followUpTitle: form.followUpTitle }), 'Stage updated').then((ok) => ok && setStageOpen(false));
   const saveCall = async () => {
     const ok = await run('call', () => api.post(`/leads/${id}/activities`, { type: 'call', outcome: form.outcome, direction: form.direction,
       duration: Math.round(Number(form.duration || 0) * 60), body: form.callBody }), 'Call logged');
     if (ok) setForm({ ...form, callBody: '', duration: '' });
   };
   const saveFollowUp = () => run('fu', () => api.post(`/leads/${id}/followups`, { dueAt: new Date(form.dueAt).toISOString(), title: form.fuTitle, body: form.fuBody }), 'Follow-up scheduled');
-  const saveNote = async () => { const ok = await run('note', () => api.post(`/leads/${id}/activities`, { type: 'note', body: form.note }), 'Note added'); if (ok) setForm({ ...form, note: '' }); };
   const markDone = () => run('done', () => api.put(`/leads/followups/${doneOf._id}`, { done: true, outcome: doneOf.outcome }), 'Follow-up done').then((ok) => ok && setDoneOf(null));
   const reassign = (owner) => run('owner', () => api.put(`/leads/${id}/owner`, { owner }), 'Lead owner changed');
   const appLink = async () => {
@@ -210,7 +239,10 @@ export default function LeadDetails() {
       await run('msg', () => api.post(`/leads/${id}/activities`, { type: 'whatsapp', body: msg.body }), 'WhatsApp logged');
       setCompose(null); return;
     }
-    const ok = await run('msg', () => api.post(`/leads/${id}/${compose}`, msg), compose === 'email' ? 'Email sent' : 'SMS sent');
+    const ok = await run('msg', async () => {
+      const { data: entry } = await api.post(`/leads/${id}/${compose}`, msg);
+      toast(entry.meta?.status === 'preview' ? 'SMS saved as a preview. Configure an SMS gateway to send it.' : compose === 'email' ? 'Email sent' : 'SMS sent');
+    }, '');
     if (ok) setCompose(null);
   };
   const saveEdit = (e) => { e.preventDefault(); run('edit', () => api.put(`/leads/${id}`, edit), 'Details saved').then((ok) => ok && setEdit(null)); };
@@ -223,7 +255,7 @@ export default function LeadDetails() {
   const ACTIONS: Record<string, { icon: any; run: () => void; show: boolean }> = {
     stage: { icon: ArrowRightLeft, run: () => setStageOpen(true), show: true },
     event: { icon: CalendarPlus, run: () => setTab('calendar'), show: true },
-    note: { icon: PencilLine, run: () => setTab('notes'), show: true },
+    note: { icon: StickyNote, run: () => setTab('notes'), show: true },
     email: { icon: Mail, run: () => { setMsg({ subject: '', body: `Dear ${lead.name},\n\n` }); setCompose('email'); }, show: !!lead.email },
     call: { icon: Phone, run: () => { window.location.href = `tel:${lead.phone}`; }, show: !!lead.phone },
     whatsapp: { icon: MessageCircle, run: () => { setMsg({ body: `Hello ${lead.name}, ` }); setCompose('whatsapp'); }, show: !!lead.phone },
@@ -237,10 +269,8 @@ export default function LeadDetails() {
   const sideActs = prefs.side.filter((k) => ACTIONS[k]?.show);
   const headActs = prefs.head.filter((k) => ACTIONS[k]?.show);
   const timeline = filterActs(all, actFilter, range.from, range.to);
-  const comm = filterActs(all.filter((a) => COMM_TYPES.includes(a.type)), '', commRange.from, commRange.to);
-  const emails = all.filter((a) => a.type === 'email');
-  const sms = all.filter((a) => a.type === 'sms');
-  const info = (label: string, value: any) => (value ? <div className="py-1.5"><p className="text-[12px] text-ink-soft">{label}</p><div className="break-words text-[14px]">{value}</div></div> : null);
+  const comm = filterActs(messages, '', commRange.from, commRange.to);
+  const info = (label: string, value: any) => (value ? <div className="py-1.5"><p className="text-[12px] text-ink-soft">{label}</p><div className="[overflow-wrap:anywhere] text-[14px]">{value}</div></div> : null);
   const h2 = 'font-sans text-[18px] font-medium text-ink';
 
   return (
@@ -253,15 +283,15 @@ export default function LeadDetails() {
           <button type="button" disabled={pos < 0 || pos >= ids.length - 1} onClick={() => go(1)} className="rounded-md border border-primary-100 bg-white p-1.5 disabled:opacity-40" aria-label="Next lead" title="Next lead"><ChevronRight size={16} /></button>
         </div>
         <button type="button" onClick={() => setPrefsOpen(true)} className="relative rounded-md bg-blue-50 p-2 text-blue-600 ring-1 ring-blue-200 hover:bg-blue-100" aria-label="Customize preference" title="Customize tabs, actions and cards">
-          <SlidersHorizontal size={16} /><span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-blue-600 ring-2 ring-white" />
+          <SlidersHorizontal size={16} /><span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-blue-600 ring-2 ring-white" />
         </button>
         <Link to="/leads" className="text-sm text-blue-600 hover:underline">Back to Lead Manager</Link>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
           {headActs.map((k) => { const A = ACTIONS[k]; return <Button key={k} variant="secondary" onClick={A.run} loading={k === 'applink' && busy === 'app'}><A.icon size={15} />{label(k)}</Button>; })}
         </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[340px_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[310px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)]">
         {/* ---------- left column ---------- */}
         <aside className="space-y-3">
           {prefs.cards.map((k) => <div key={k}>{({
@@ -330,7 +360,7 @@ export default function LeadDetails() {
             ),
             engagement: (
           <Side title="Engagement Stats" defaultOpen={!prefs.collapsed.includes('engagement')}>
-            <StatGroup title="Communication Status" rows={[['Email Sent', count('email', sent)], ['SMS Sent', count('sms', sent)], ['Whatsapp Sent', count('whatsapp')]]} />
+            <StatGroup title="Communication Status" rows={[['Email Sent', sentCount('email')], ['SMS Sent', sentCount('sms')], ['WhatsApp Sent', sentCount('whatsapp')]]} />
             <StatGroup title="Telephony Status" rows={[['Inbound Call', count('call', (a) => a.meta?.direction === 'incoming')], ['Outbound Call', count('call', (a) => a.meta?.direction !== 'incoming')], ['Connected', count('call', (a) => a.meta?.outcome === 'Connected')]]} />
           </Side>
             ),
@@ -371,26 +401,11 @@ export default function LeadDetails() {
               </>}
 
               {tab === 'comm' && <>
-                <h2 className={`${h2} mb-4`}>Communication Log</h2>
-                <p className="mb-2 text-[14px] font-medium text-ink-soft">Email Summary</p>
-                <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-                  <SummaryCard value={emails.filter(sent).length} label="Email Sent" color="border-b-emerald-500" />
-                  <SummaryCard value={emails.filter((a) => a.meta?.status === 'failed').length} label="Email Failed" color="border-b-red-500" />
-                  <SummaryCard value={emails.filter((a) => !a.user).length} label="Automatic" color="border-b-purple-500" />
-                  <SummaryCard value={emails.filter((a) => a.user).length} label="Sent by Team" color="border-b-amber-500" />
-                </div>
-                <p className="mb-2 text-[14px] font-medium text-ink-soft">SMS Summary</p>
-                <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-                  <SummaryCard value={sms.filter(sent).length} label="SMS Sent" color="border-b-emerald-500" />
-                  <SummaryCard value={sms.filter((a) => a.meta?.status === 'failed').length} label="SMS Failed" color="border-b-red-500" />
-                </div>
-                <p className="mb-2 text-[14px] font-medium text-ink-soft">Whatsapp Summary</p>
-                <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-                  <SummaryCard value={count('whatsapp')} label="Whatsapp Sent" color="border-b-emerald-500" />
-                </div>
+                <h2 className={`${h2} mb-6 border-b border-primary-100 pb-3`}>Communication Log</h2>
+                <CommunicationSummary messages={comm} />
                 <div className="mb-4 flex flex-wrap items-center gap-3">
                   <p className="text-[15px] font-medium text-ink">Communication Log</p>
-                  <div className="ml-auto pt-2"><DateFilter label="Select Date" from={commRange.from} to={commRange.to} range={commRange.range} onChange={setCommRange} /></div>
+                  <div className="ml-auto w-full pt-2 sm:w-64 [&>div>button]:w-full"><DateFilter label="Select Date" from={commRange.from} to={commRange.to} range={commRange.range} onChange={setCommRange} /></div>
                 </div>
                 <TimelineList acts={comm} lead={lead} empty="No emails, SMS or WhatsApp messages yet" />
               </>}
@@ -424,11 +439,12 @@ export default function LeadDetails() {
 
               {tab === 'notes' && <>
                 <h2 className={`${h2} mb-4`}>Notes</h2>
-                <div className="mb-5 space-y-3">
-                  <Textarea rows={3} value={form.note} onChange={set('note')} placeholder="Anything the team should know about this student" />
-                  <Button onClick={saveNote} loading={busy === 'note'} disabled={!form.note?.trim()}>Add note</Button>
-                </div>
-                <TimelineList acts={all.filter((a) => a.type === 'note')} lead={lead} empty="No notes yet" />
+                {lead.remark?.trim() && !notes.some(a => a.body === lead.remark) && (
+                  <div className="mb-4 whitespace-pre-wrap rounded-md border border-primary-100 p-3 text-sm [overflow-wrap:anywhere]">
+                    <p className="mb-1 font-medium">Lead remark</p>{lead.remark}
+                  </div>
+                )}
+                {(notes.length > 0 || !lead.remark?.trim()) && <TimelineList acts={notes} lead={lead} empty="No notes yet" />}
               </>}
 
               {tab === 'docs' && <LeadDocuments lead={lead} onChange={reload} />}
@@ -439,7 +455,7 @@ export default function LeadDetails() {
                     <h2 className={h2}>Lead Details</h2>
                     <div className="flex gap-2"><Button variant="secondary" size="sm" onClick={() => setStageOpen(true)}>Change stage</Button><Button variant="secondary" size="sm" onClick={openEdit}><PencilLine size={14} />Edit</Button></div>
                   </div>
-                  <div className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-x-6 sm:grid-cols-2 2xl:grid-cols-3">
                     {info('Registered Name', lead.name)}{info('Registered Mobile', lead.phone)}{info('Registered Email', lead.email)}
                     {info('Country', lead.country)}{info('State', lead.state)}{info('City', lead.city)}
                     {info('Program', lead.level)}{info('Course', lead.course)}{info('Lead Stage', `${lead.stage} / ${lead.subStage || 'NA'}`)}
@@ -451,7 +467,7 @@ export default function LeadDetails() {
                   {app && (
                     <div>
                       <p className="mb-2 text-[15px] font-medium text-ink">Application</p>
-                      <div className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+                      <div className="grid gap-x-6 sm:grid-cols-2 2xl:grid-cols-3">
                         {info('Number', app.applicationNo || 'Not submitted yet')}{info('Status', <StatusBadge status={app.status} />)}
                         {info('Course', [app.level, app.course].filter(Boolean).join(' / '))}{info('Fee', inr(app.fee))}
                         {info('Payment', <>{app.payment?.status === 'paid' ? <Badge tone="green">Paid</Badge> : <Badge tone="amber">{app.payment?.status === 'pending' ? 'Pending' : 'Not due yet'}</Badge>}
@@ -481,18 +497,9 @@ export default function LeadDetails() {
         </div>
       </Modal>
 
-      <Modal open={stageOpen} onClose={() => setStageOpen(false)} title="Change lead stage"
-        footer={<><Button variant="secondary" onClick={() => setStageOpen(false)}>Cancel</Button><Button onClick={saveStage} loading={busy === 'stage'} disabled={!form.remark?.trim()}>Save stage</Button></>}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Stage"><Select value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value, subStage: config.stages.find((s) => s.name === e.target.value)?.subStages[0] || '' })} options={config.stages.map((s) => s.name)} /></Field>
-          <Field label="Sub stage"><Select value={form.subStage} onChange={set('subStage')} options={stageDef?.subStages || []} /></Field>
-          <Field label="Remark" className="sm:col-span-2" hint="Required. Shown in the Lead Remark column."><Textarea rows={2} value={form.remark} onChange={set('remark')} /></Field>
-          {form.stage !== 'Closed' && <>
-            <Field label="Next follow-up (optional)"><Input type="datetime-local" value={form.followUpAt} onChange={set('followUpAt')} /></Field>
-            <Field label="Follow-up for"><Input value={form.followUpTitle} onChange={set('followUpTitle')} /></Field>
-          </>}
-        </div>
-      </Modal>
+      {stageOpen && <StageDrawer key={lead._id} lead={lead} config={config} manager={manager} history={history}
+        busy={busy === 'stage'} close={() => setStageOpen(false)}
+        save={payload => run('stage', () => api.put(`/leads/${id}/stage`, payload), 'Stage updated').then(ok => ok && setStageOpen(false))}/>}
 
       <Modal open={!!compose} onClose={() => setCompose(null)} title={compose === 'email' ? `Email ${lead.email}` : compose === 'sms' ? `SMS ${lead.phone}` : `WhatsApp ${lead.phone}`}
         footer={<><Button variant="secondary" onClick={() => setCompose(null)}>Cancel</Button><Button onClick={sendMsg} loading={busy === 'msg'} disabled={!msg.body?.trim() || (compose === 'email' && !msg.subject?.trim())}>

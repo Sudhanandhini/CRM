@@ -60,7 +60,7 @@ export const pickLead = (b: AnyDoc) => Object.fromEntries(LEAD_FIELDS.filter((k)
 export async function logActivity(lead: AnyDoc, type: string, title: string, extra: AnyDoc = {}) {
   const a = await LeadActivity.create({ lead: lead._id, type, title, ...extra });
   const set: AnyDoc = { lastActivityAt: new Date() };
-  if (!extra.meta?.portal && ['call', 'email', 'sms', 'whatsapp'].includes(type) && !lead.firstContactAt) set.firstContactAt = new Date();
+  if (!extra.meta?.portal && !['preview', 'failed', 'draft'].includes(extra.meta?.status) && ['call', 'email', 'sms', 'whatsapp'].includes(type) && !lead.firstContactAt) set.firstContactAt = new Date();
   await Lead.updateOne({ _id: lead._id }, set);
   Object.assign(lead, set);
   return a;

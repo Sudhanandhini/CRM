@@ -87,7 +87,9 @@ test('website registration, email-only OTP and payment before submission', async
   assert.equal(await Student.countDocuments({ phone: input.phone }), 1);
   assert.equal(await Student.countDocuments({ lead: id }), 1);
   await request('/public/apply', input, 403);
-  session = (await request('/student/login', { email: input.email, password })).session;
+  session = (await request('/student/login', { email: input.email, password, fromCredentialLink: true })).session;
+  assert.equal(await LeadActivity.countDocuments({ lead: id, 'meta.event': 'credentialLink' }), 1);
+  await request('/student/application', {}, 403);
   await request('/student/otp/send', { channel: 'phone' }, 400);
   await request('/student/otp/verify', { channel: 'phone', code: '123456' }, 400);
   assert.equal(await LeadActivity.countDocuments({ lead: id, type: 'sms' }), 0);
@@ -106,10 +108,23 @@ test('website registration, email-only OTP and payment before submission', async
     await request('/student/otp/verify', { channel, code });
     await request('/student/otp/verify', { channel, code }, 400);
   }
-  const selections = { programFB: 'MBA', countryFB: 'Nepal', cityFB: 'Kathmandu', qualificationFB: 'Completed Graduation' };
+  const selections = { programFB: 'MBA', countryFB: '', cityFB: 'Kathmandu - Ward 5', qualificationFB: 'Completed Graduation' };
   await request('/student/profile', { ...input, level: 'PG' }, 400);
-  const { token } = await request('/student/profile', { ...input, ...selections });
+  await request('/student/application', {}, 409);
+  await request('/student/profile', { ...input, ...selections, alternate: '+9779800000000' });
+  await request('/student/queries', { body: 'When does the course begin?' }, 201);
   const profile = await request('/student/me');
+  assert.equal(profile.queries[0].body, 'When does the course begin?');
+  assert.equal(profile.profileComplete, true);
+  assert.ok(!profile.app);
+  assert.ok(!(await Lead.findById(id)).application);
+  assert.equal(await LeadActivity.countDocuments({ lead: id, type: 'application' }), 0);
+  const edit = await LeadActivity.findOne({ lead: id, 'meta.event': 'studentProfile' });
+  assert.ok(edit.meta.changes.some(c => c.key === 'cityFB' && c.to === selections.cityFB));
+  const { token } = await request('/student/application', {});
+  assert.equal((await request('/student/application', {})).token, token);
+  assert.equal(await LeadActivity.countDocuments({ lead: id, type: 'application' }), 1);
+  assert.equal(profile.alternate, '+9779800000000');
   const { application } = await request('/public/apply/' + token);
   const saved = await Lead.findById(id);
   for (const [key, value] of Object.entries(selections)) {

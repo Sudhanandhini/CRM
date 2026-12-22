@@ -5,7 +5,7 @@ import { DEFAULT_SOURCES } from './Lead.js';
 export const DEFAULT_STAGES = [
   { name: 'Untouched', color: 'red', subStages: ['NA'] },
   { name: 'Cold', color: 'grey', subStages: ['Switch Off', 'Not Responding', 'Call Back Later', 'Busy'] },
-  { name: 'Warm', color: 'amber', subStages: ['In Conversation', 'Course Details Shared', 'Campus Visit Planned'] },
+  { name: 'Warm', color: 'amber', subStages: ['Interested', 'Parent Discussion Pending', 'Campus Visit Planned', 'In Conversation', 'Follow-Up', 'Student Decision Pending', 'Course Details Shared'] },
   { name: 'Hot', color: 'sand', subStages: ['Application Link Sent', 'Documents Pending', 'Ready To Apply'] },
   { name: 'Submitted', color: 'blue', subStages: ['Payment Pending', 'Payment Done', 'Student Enrolled'] },
   { name: 'Closed', color: 'grey', subStages: ['Not Interested', 'Wrong Number', 'Fake Enquiry', 'Duplicate Lead', 'Enrolled Elsewhere'] },
@@ -132,6 +132,12 @@ const OLD_DEFAULT_KEYS = 'dob,gender,guardianName,guardianPhone,address,pincode,
 
 leadConfigSchema.statics.getMain = async function getMain(this: Model<any>) {
   const cfg = (await this.findOne({ key: 'main' })) || await this.create({ key: 'main' });
+  // Upgrade the original preset without overwriting customised stage lists.
+  const warm = cfg.stages.find(s => s.name === 'Warm');
+  if (warm?.subStages.join('|') === 'In Conversation|Course Details Shared|Campus Visit Planned') {
+    warm.subStages = DEFAULT_STAGES.find(s => s.name === 'Warm')!.subStages;
+    await cfg.save();
+  }
   if (cfg.formFields.map((f) => f.key).join(',') === OLD_DEFAULT_KEYS) {
     cfg.formFields = DEFAULT_FORM_FIELDS;
     if (cfg.requiredDocs.join(',') === 'Photo,Signature,Marksheet,ID proof') cfg.requiredDocs = []; // the new form has its own upload fields

@@ -1,3 +1,4 @@
+import DeveloperCredit from './DeveloperCredit';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
 import {
@@ -66,11 +67,11 @@ export default function Layout() {
 
   const links = navFor(user);
   return (
-    <div className="min-h-screen lg:flex">
-      <aside className={`fixed inset-y-0 left-0 z-40 flex h-screen w-64 shrink-0 flex-col bg-primary text-primary-100 transition-transform lg:sticky lg:top-0 lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+    <div className="min-h-screen xl:flex">
+      <aside className={`fixed inset-y-0 left-0 z-40 flex h-screen w-64 shrink-0 flex-col bg-primary text-primary-100 transition-transform xl:sticky xl:top-0 xl:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex items-center justify-between px-6 pb-5 pt-6">
           <Link to="/"><Wordmark light /></Link>
-          <button className="text-primary-200 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu"><X size={20} /></button>
+          <button className="text-primary-200 xl:hidden" onClick={() => setOpen(false)} aria-label="Close menu"><X size={20} /></button>
         </div>
         <p className="mx-6 mb-3 border-t border-primary-600 pt-3 text-xs text-primary-300">{ROLE_LABEL[user.role]}</p>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
@@ -83,16 +84,17 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
-        <button onClick={logout} className="mx-3 mb-4 flex items-center gap-3 rounded-md px-3 py-2 text-[14px] text-primary-200 hover:bg-primary-600/60 hover:text-white">
+        <button onClick={logout} className="mx-3 mb-2 flex items-center gap-3 rounded-md px-3 py-2 text-[14px] text-primary-200 hover:bg-primary-600/60 hover:text-white">
           <LogOut size={17} strokeWidth={1.8} />Sign out
         </button>
+        <DeveloperCredit className="border-t border-white/15" />
       </aside>
-      {open && <div className="fixed inset-0 z-30 bg-primary-900/40 lg:hidden" onClick={() => setOpen(false)} />}
+      {open && <div className="fixed inset-0 z-30 bg-primary-900/40 xl:hidden" onClick={() => setOpen(false)} />}
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-primary-100 bg-white/95 px-4 backdrop-blur sm:px-6">
-          <button className="text-primary lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={22} /></button>
-          <div className="hidden lg:block" />
+          <button className="text-primary xl:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={22} /></button>
+          <div className="hidden xl:block" />
           <div className="flex items-center gap-1">
             <Link to="/notifications" className="relative rounded-md p-2 text-primary hover:bg-primary-50" aria-label={`Notifications, ${unread} unread`}>
               <Bell size={19} />
@@ -108,7 +110,8 @@ export default function Layout() {
           </div>
         </header>
         {/* Wide grids (Lead Manager) use the full screen width */}
-        <main className={`mx-auto w-full flex-1 px-4 py-6 sm:px-6 ${/^\/leads(\/[a-f0-9]{24})?$/.test(loc.pathname) ? 'max-w-none lg:px-5' : 'max-w-7xl lg:px-8'}`}><Outlet /></main>
+        <main className={`mx-auto w-full flex-1 px-4 py-6 sm:px-6 ${/^\/leads(\/[a-f0-9]{24})?$/.test(loc.pathname) ? 'max-w-none xl:px-5' : 'max-w-7xl xl:px-8'}`}><Outlet /></main>
+        <DeveloperCredit className="xl:hidden" />
       </div>
     </div>
   );

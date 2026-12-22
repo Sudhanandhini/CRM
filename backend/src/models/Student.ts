@@ -11,9 +11,9 @@ const schema = new mongoose.Schema({
   phone: { type: String, required: true, unique: true },
   password: { type: String, required: true, select: false },
   passwordOrderTag: { type: String, select: false },
-  temporaryUntil: Date, session: { type: String, select: false, index: true }, sessionUntil: Date,
+  session: { type: String, select: false, index: true }, sessionUntil: Date,
   emailVerified: Date, phoneVerified: Date,
   emailCode: challenge, phoneCode: challenge,
-  alternate: String, qualification: String, starting: Date, lastReset: Date,
+  alternate: String, qualification: String, profileCompletedAt: Date, starting: Date,
 }, { timestamps: true });
 export default mongoose.model<AnyDoc>('Student', schema);

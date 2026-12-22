@@ -62,44 +62,40 @@ export async function sendVerificationCode(lead: AnyDoc, code: string) {
 const characterSets = ['abcdefghijklmnopqrstuvwxyz', '0123456789', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '!@#$%^*+-_?~'];
 let lastOrder = '';
 
-export function studentPassword(email: string, previousTag?: string) {
+export function studentPassword() {
   // Shuffle the categories first so every password has exactly two of each.
   const order = characterSets.flatMap((_, i) => [i, i]);
   let pattern: string;
-  let passwordOrderTag: string;
   do {
     for (let i = order.length - 1; i > 0; i--) {
       const j = crypto.randomInt(i + 1);
       [order[i], order[j]] = [order[j], order[i]];
     }
     pattern = order.join('');
-    // Remember the previous order across resends without storing it in plaintext.
-    passwordOrderTag = crypto.createHmac('sha256', process.env.JWT_SECRET!)
-      .update('student-password-order:' + email + ':' + pattern).digest('hex');
-  } while (pattern === lastOrder || passwordOrderTag === previousTag);
+  } while (pattern === lastOrder);
   lastOrder = pattern;
   const password = order.map(i => {
     const chars = characterSets[i];
     return chars[crypto.randomInt(chars.length)];
   }).join('');
-  return { password, passwordOrderTag };
+  return password;
 }
 
 export async function credentials(lead: AnyDoc, password: string) {
   const url = appUrl().replace(/\/$/, '') + '/student';
   const subject = 'Account Details with ' + institution();
   const text = ['Dear ' + lead.name + ',', 'Thank you for your enquiry at ' + institution() + '.',
-    'Sign in at ' + url, 'Username: ' + lead.email, 'Temporary password: ' + password,
-    'Sign in within 24 hours and verify your email to continue. If your password expires, request a new one on the sign-in page.'].join('\n\n');
+    'Sign in at ' + url, 'Username: ' + lead.email, 'Password: ' + password,
+    'Use this password each time you sign in. Verify your email to continue. Keep your password private.'].join('\n\n');
   const html = `<div style="background:#f1f5f9;padding:24px 8px;font:15px/1.6 Arial;color:#14283e">
     <div style="max-width:590px;margin:auto;background:white;border:1px solid #062a52;border-radius:12px;overflow:hidden">
     <div style="padding:24px;background:#062a52;color:white;border-bottom:5px solid #d9c39b;font-size:20px"><b>${escape(institution())}</b><br><small>Student admissions</small></div>
     <div style="padding:28px"><b>Dear ${escape(lead.name)},</b><p>Thank you for your enquiry. Sign in to complete your profile and start your application.</p>
-    <a href="${escape(url)}" style="display:inline-block;background:#062a52;padding:10px 24px;color:white;text-decoration:none;border-radius:5px">Log in to student portal</a>
+    <a href="${escape(url)}#credential" style="display:inline-block;background:#062a52;padding:10px 24px;color:white;text-decoration:none;border-radius:5px">Log in to student portal</a>
     <p>Or copy this address into your browser<br><a href="${escape(url)}" style="color:#062a52;word-break:break-all">${escape(url)}</a></p>
     <table cellpadding="10" cellspacing="0" style="border:1px solid #d9c39b"><tr><td bgcolor="#062a52" style="color:white">Username</td><td>${escape(lead.email)}</td></tr>
-    <tr><td bgcolor="#062a52" style="color:white">Temporary password</td><td><b>${password}</b></td></tr></table>
-    <p>This password expires in 24 hours. Sign in and verify your email to continue. If your password expires, request a new one on the sign-in page. Never share your codes.</p></div>
+    <tr><td bgcolor="#062a52" style="color:white">Password</td><td><b>${password}</b></td></tr></table>
+    <p>Use this password each time you sign in. Verify your email to continue. Keep your password private.</p></div>
     <div style="text-align:center;background:#062a52;color:white;padding:20px">Admissions Office<br><b>${escape(institution())}</b><br><a style="color:#d9c39b" href="https://www.mithilaiom.edu.in/">Visit website</a></div></div></div>`;
   return deliver(lead, subject, text, html, 'login');
 }
@@ -107,14 +103,14 @@ export async function credentials(lead: AnyDoc, password: string) {
 // The lead trash is reversible. Release only unused invitations belonging to removed
 // leads. Never transfer a password, session or verified contact to a new applicant.
 async function releaseUnusedInvitations(email: string, phone: string) {
-  const unused = { temporaryUntil: { $ne: null }, sessionUntil: null, emailVerified: null, phoneVerified: null };
+  const unused = { profileCompletedAt: null, sessionUntil: null, emailVerified: null, phoneVerified: null };
   const pending = await Student.find({ ...unused, $or: [{ email }, { phone }] });
   for (const invitation of pending) {
     const prior = await Lead.findById(invitation.lead).setOptions({ withDeleted: true });
     if (prior && (!prior.deletedAt || prior.application)) continue;
     const retired = 'retired-' + invitation.id;
     await Student.updateOne({ _id: invitation._id, ...unused, updatedAt: invitation.updatedAt }, {
-      $set: { email: retired + '@invalid.local', phone: retired, password: 'disabled', temporaryUntil: null },
+      $set: { email: retired + '@invalid.local', phone: retired, password: 'disabled' },
       $unset: { session: 1, emailCode: 1, phoneCode: 1 },
     });
   }
@@ -128,10 +124,10 @@ export async function registerStudent(lead: AnyDoc, input: AnyDoc) {
   }
   if (lead.application || await Student.exists({ lead: lead._id, email: lead.email, phone })) return;
   await releaseUnusedInvitations(lead.email, phone);
-  const { password, passwordOrderTag } = studentPassword(lead.email);
+  const password = studentPassword();
   try {
     await Student.create({ lead: lead._id, email: lead.email, phone,
-      password: await bcrypt.hash(password, 12), passwordOrderTag, temporaryUntil: new Date(Date.now() + 86400000),
+      password: await bcrypt.hash(password, 12),
       qualification: input.extra?.qualification });
   } catch (e) {
     if ((e as AnyDoc).code === 11000) {

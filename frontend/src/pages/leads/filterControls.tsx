@@ -1,10 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChevronDown, CalendarDays, Search, Check } from 'lucide-react';
 
 /** Closes a popover when the user clicks outside it or presses Escape. */
-function useOutside(open: boolean, close: () => void) {
+export function usePopover(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel = ref.current?.querySelector<HTMLElement>(':scope > .absolute');
+    if (!open || !panel) return;
+    const fit = () => {
+      // Position against the page even if autofocus has scrolled a wide menu into view.
+      panel.style.left = '';
+      panel.style.right = '';
+      const left = panel.getBoundingClientRect().left + window.scrollX;
+      const maxLeft = document.documentElement.clientWidth - panel.offsetWidth - 12;
+      const offset = Math.max(12, Math.min(left, maxLeft)) - left;
+      if (offset) {
+        panel.style.left = `${panel.offsetLeft + offset}px`;
+        panel.style.right = 'auto';
+      }
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
     const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) close(); };
@@ -45,7 +64,7 @@ export function MultiFilter({ label, value, options, onChange }: { label: string
   const [open, setOpen] = useState(false);
   const [pick, setPick] = useState<string[]>(chosen);
   const [q, setQ] = useState('');
-  const ref = useOutside(open, () => setOpen(false));
+  const ref = usePopover(open, () => setOpen(false));
   const toggle = () => { if (!open) { setPick(chosen); setQ(''); } setOpen(!open); };
   const shown = opts.filter((o) => o.label.toLowerCase().includes(q.trim().toLowerCase()));
   const text = !chosen.length ? 'Select Here' : chosen.length === 1 ? (opts.find((o) => o.value === chosen[0])?.label || chosen[0]) : `${chosen.length} selected`;
@@ -104,7 +123,7 @@ const short = (s: string) => (s ? s.split('-').reverse().slice(0, 2).join('/') :
 export function DateFilter({ label, from, to, range, onChange }: { label: string; from: string; to: string; range: string; onChange: (v: { from: string; to: string; range: string }) => void }) {
   const [open, setOpen] = useState(false);
   const [p, setP] = useState({ range, from, to });
-  const ref = useOutside(open, () => setOpen(false));
+  const ref = usePopover(open, () => setOpen(false));
   const toggle = () => { if (!open) setP({ range: range || (from || to ? 'Custom Range' : ''), from, to }); setOpen(!open); };
   const text = range && range !== 'Custom Range' ? range : from || to ? `${short(from) || '…'} - ${short(to) || '…'}` : 'Select Here';
   const apply = () => {
@@ -143,7 +162,7 @@ export function DateFilter({ label, from, to, range, onChange }: { label: string
 /** Small popover menu (row actions, Add Lead options). */
 export function Menu({ button, children, align = 'left' }: { button: (toggle: () => void, open: boolean) => ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right' }) {
   const [open, setOpen] = useState(false);
-  const ref = useOutside(open, () => setOpen(false));
+  const ref = usePopover(open, () => setOpen(false));
   return (
     <div ref={ref} className="relative inline-block">
       {button(() => setOpen(!open), open)}
