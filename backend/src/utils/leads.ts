@@ -88,7 +88,7 @@ export async function nextOwner(lead: AnyDoc): Promise<any> {
   const live = new Set((await User.find({ _id: { $in: ids }, active: true }).select('_id').lean()).map((u) => String(u._id)));
   const onDuty = new Set(cfg.owners.filter((o) => o.active).map((o) => String(o.user)));
 
-  const rule = cfg.rules.find((r) => r.value && String(lead[r.field] || '').toLowerCase() === r.value.toLowerCase()
+  const rule = cfg.rules.find((r) => r.value?.trim() && String(lead[r.field] || '').trim().toLowerCase() === r.value.trim().toLowerCase()
     && r.owners.some((o) => live.has(String(o)) && onDuty.has(String(o))));
   if (rule) {
     const pool = rule.owners.filter((o) => live.has(String(o)) && onDuty.has(String(o)));

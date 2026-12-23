@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Upload, Download, RefreshCw, Columns3, Bookmark, Trash2, MessageCircle, Phone, Users, Search, Filter, ListFilter, ChevronDown, MoreVertical, FilterX, ExternalLink, Copy } from 'lucide-react';
+import { Plus, Upload, Download, RefreshCw, Columns3, Bookmark, Trash2, MessageCircle, Phone, Search, Filter, ListFilter, ChevronDown, MoreVertical, FilterX, ExternalLink, Copy } from 'lucide-react';
 import api, { download } from '../../api';
 import { useFetch, Button, Modal, Field, Input, Textarea, Select, Loading, Empty, fmtDateTime, toast, errMsg } from '../../components/ui';
 import { DeletedItems } from '../../components/listTools';
@@ -25,14 +25,14 @@ function openLeadTab(id: string) {
 
 // Columns of the lead grid; users choose which to show (remembered in this browser).
 const COLUMNS: { key: string; label: string; sort?: string; render: (l: any, cfg: any) => any }[] = [
-  { key: 'email', label: 'Registered Email', sort: 'email', render: (l) => l.email || '-' },
-  { key: 'phone', label: 'Registered Mobile', render: (l) => (l.phone ? (
+  { key: 'email', label: 'Email', sort: 'email', render: (l) => l.email ? <a href={'mailto:' + l.email} className="hover:underline" onClick={e => e.stopPropagation()}>{l.email}</a> : '-' },
+  { key: 'phone', label: 'Mobile', render: (l) => (l.phone ? (
     <span className="inline-flex max-w-full items-center gap-1.5">
       <a href={waLink(l.phone)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-emerald-700" aria-label={`WhatsApp ${l.phone}`}><MessageCircle size={14} /></a>
       <a href={`tel:${l.phone}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{l.phone}</a>
     </span>) : '-') },
-  { key: 'createdAt', label: 'User Registration Date', sort: 'createdAt', render: (l) => fmtDateTime(l.createdAt) },
-  { key: 'source', label: 'Publisher Name', sort: 'source', render: (l) => l.source },
+  { key: 'createdAt', label: 'Registered', sort: 'createdAt', render: (l) => fmtDateTime(l.createdAt) },
+  { key: 'source', label: 'Source', sort: 'source', render: (l) => l.source },
   { key: 'owner', label: 'Lead Owner', render: (l) => (l.owner ? <><p>{l.owner.name}</p><p className="text-xs text-ink-faint">{l.owner.email}</p></> : <span className="text-ink-faint">Not assigned</span>) },
   { key: 'country', label: 'Registered Country', sort: 'country', render: (l) => l.country || '-' },
   { key: 'state', label: 'State', sort: 'state', render: (l) => l.state || <span className="text-ink-faint">State Not Available</span> },
@@ -246,44 +246,62 @@ export default function LeadManager() {
 
   const allChecked = items.length > 0 && items.every((l) => selected.has(l._id));
   const SortIcon = ({ k }: { k?: string }) => (k ? <span className={`ml-1 text-[11px] ${sort.key === k ? 'text-blue-600' : 'text-ink-faint'}`}>{sort.key === k ? (sort.dir === 'asc' ? '↑' : '↓') : '↑↓'}</span> : null);
-  const iconBtn = 'inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-soft hover:bg-canvas';
+  const iconBtn = 'inline-flex h-[38px] items-center justify-center gap-1.5 rounded-md border border-primary-100 px-2 text-[13px] font-medium hover:bg-primary-50 sm:px-3';
   const owners = [{ value: 'none', label: 'Not assigned' }, ...config.owners.map((o) => ({ value: o.user._id, label: o.user.name }))];
   return (
     <>
       <LeadTabs />
 
-      {/* Header: title, saved views, sync, tools, Add Lead */}
-      <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-white p-2 ring-1 ring-primary-100">
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-600"><Users size={20} /></span>
-          <h1 className="font-sans text-[18px] font-semibold text-ink">Lead Manager</h1>
-          {data && <span className="rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-white">{total.toLocaleString('en-IN')}</span>}
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="font-sans text-xl font-semibold">Lead Manager</h1>
+            {data && <span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-white">{total.toLocaleString('en-IN')}</span>}
+          </div>
+          <button type="button" onClick={sync} disabled={loading} title="Refresh leads · Updates automatically every 2 minutes"
+            className="mt-1 inline-flex items-center gap-1.5 text-xs text-ink-soft hover:text-blue-700">
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''}/>
+            {error ? 'Refresh failed · Retry' : loading ? 'Refreshing leads…' : `Updated ${syncFmt(data?.syncedAt)}`}
+          </button>
         </div>
-        <div className="flex max-w-full items-center rounded-md border border-primary-100 bg-white">
-          <label className="flex min-w-0 items-center gap-1.5 pl-3 text-[14px]">
-            <Bookmark size={14} className="text-ink-soft" />
-            <select aria-label="Saved view" value={viewId} onChange={(e) => applyView(e.target.value)} className="min-w-0 max-w-[112px] cursor-pointer bg-transparent py-2 pr-1 text-[14px] focus:outline-none">
-              <option value="">{manager ? 'All leads' : 'My leads'}</option>
-              {(views.data || []).map((v) => <option key={v._id} value={v._id}>{v.name}{v.shared ? ' (shared)' : ''}</option>)}
-            </select>
-          </label>
+        <div className="flex flex-wrap items-center gap-2">
+          {manager && <button type="button" className={iconBtn} onClick={() => download('/leads/export', Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && k !== 'range')), 'leads').catch(errMsg)} aria-label="Download Excel" title="Download Excel"><Download size={16} /><span className="hidden sm:inline">Export</span></button>}
+          {manager && <DeletedItems base="/leads" title="Deleted leads" onRestored={reload} name={(l) => l.name}
+            label={(l) => <><p className="font-medium">{l.name}</p><p className="text-xs text-ink-faint">{l.phone} {l.source} {l.owner?.name ? `| ${l.owner.name}` : ''}</p></>} />}
+          <div className="flex rounded-md bg-primary text-white">
+            <button type="button" onClick={() => setModal('add')} className="inline-flex items-center gap-1 rounded-l-md px-2 py-2 text-sm font-medium hover:bg-primary-700 sm:px-4"><Plus size={15}/>Add lead</button>
+            {manager && (
+              <Menu align="right" button={(toggle) => <button type="button" onClick={toggle} className="h-full border-l border-white/25 px-2 hover:bg-primary-700" aria-label="More add options"><ChevronDown size={16} /></button>}>
+                {(close) => <>
+                  <MenuItem onClick={() => { close(); setModal('add'); }}><Plus size={14} />Add a lead</MenuItem>
+                  <MenuItem onClick={() => { close(); setModal('import'); }}><Upload size={14} />Import from Excel</MenuItem>
+                </>}
+              </Menu>
+            )}
+          </div>
         </div>
-        <div className="flex items-center gap-2 rounded-md bg-canvas py-1 pl-3 pr-1 ring-1 ring-primary-50" title="The list refreshes by itself every 2 minutes">
-          <span className={`h-2 w-2 rounded-full ${loading ? 'animate-pulse bg-amber-400' : 'bg-emerald-500'}`} />
-          <span className="text-[11px] leading-tight text-ink"><span className="block">Last sync on</span><span className="block font-medium">{syncFmt(data?.syncedAt)}</span></span>
-          <button type="button" onClick={sync} aria-label="Sync now" className="ml-1 rounded p-1.5 text-blue-600 hover:bg-blue-50"><RefreshCw size={15} className={loading ? 'animate-spin' : ''} /></button>
-        </div>
+      </header>
 
-        <div className="relative flex w-full flex-wrap items-center gap-1 sm:ml-auto sm:w-auto">
-          <div className="relative basis-full sm:basis-auto">
+      <div className="mb-3 rounded-xl border border-primary-100 bg-white p-3">
+        <div className="relative flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 basis-full md:flex-1 md:min-w-[250px]">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-soft" />
-            <Input type="search" aria-label="Search leads" placeholder="Lead no., name, email, mobile" value={qText} onChange={(e) => setQText(e.target.value)} className="!w-full sm:!w-60 !py-2 !pl-9" />
+            <Input type="search" aria-label="Search leads" placeholder="Name, lead no., email or mobile" value={qText} onChange={(e) => setQText(e.target.value)} className="!w-full !py-2 !pl-9 !text-[13px]" />
+          </div>
+          <div className="flex max-w-full flex-auto md:flex-none items-center rounded-md border border-primary-100 bg-white">
+            <label className="flex min-w-0 grow items-center gap-1.5 pl-3 text-[14px]">
+              <Bookmark size={14} className="text-ink-soft" />
+              <select aria-label="Saved view" value={viewId} onChange={(e) => applyView(e.target.value)} className="min-w-0 w-full md:max-w-[150px] cursor-pointer bg-transparent py-2 pr-1 text-[14px] focus:outline-none">
+                <option value="">{manager ? 'All leads' : 'My leads'}</option>
+                {(views.data || []).map((v) => <option key={v._id} value={v._id}>{v.name}{v.shared ? ' (shared)' : ''}</option>)}
+              </select>
+            </label>
           </div>
           <div ref={columnsRef} className="md:relative">
-            <button type="button" className={`${iconBtn} ${colPicker ? 'bg-blue-50 text-blue-600' : ''}`} onClick={() => setColPicker(!colPicker)} aria-expanded={colPicker} aria-label="Columns" title="Columns"><Columns3 size={18} /></button>
+            <button type="button" className={`${iconBtn} ${colPicker ? 'bg-blue-50 text-blue-600' : ''}`} onClick={() => setColPicker(!colPicker)} aria-expanded={colPicker} aria-label="Columns" title="Columns"><Columns3 size={16} /><span className="hidden sm:inline">Columns</span></button>
             {colPicker && (
               <div className="absolute left-0 z-40 mt-1 max-h-[60dvh] w-60 max-w-full overflow-y-auto rounded-lg bg-white p-2 shadow-xl ring-1 ring-primary-100 md:left-auto md:right-0 md:max-w-none">
-                <p className="px-2 pb-1 text-xs font-medium text-ink-faint">Columns · Select fields to show in the table.</p>
+                <p className="px-2 pb-1 text-xs font-medium text-ink-faint">Choose columns</p>
                 {COLUMNS.map((c) => (
                   <label key={c.key} className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-blue-50">
                     <input type="checkbox" className="h-4 w-4 accent-blue-600" checked={cols.includes(c.key)} onChange={() => toggleCol(c.key)} />{c.label}
@@ -293,46 +311,29 @@ export default function LeadManager() {
               </div>
             )}
           </div>
-          <button type="button" className={`${iconBtn} ${showFilters ? 'bg-blue-50 text-blue-600' : ''} relative`} onClick={() => setShowFilters(!showFilters)} aria-pressed={showFilters} aria-label="Show filters" title="Filters">
-            <Filter size={18} />{activeCount > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-[16px] rounded-full bg-blue-600 px-1 text-[10px] font-bold leading-4 text-white">{activeCount}</span>}
+          <button type="button" className={`${iconBtn} ${showFilters ? 'border-primary-200 bg-primary-50 text-primary' : ''} relative`} onClick={() => setShowFilters(!showFilters)} aria-pressed={showFilters} aria-label="Show filters" title="Filters">
+            <Filter size={16} />Filters{activeCount > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-[16px] rounded-full bg-blue-600 px-1 text-[10px] font-bold leading-4 text-white">{activeCount}</span>}
           </button>
-          {manager && <button type="button" className={iconBtn} onClick={() => download('/leads/export', Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && k !== 'range')), 'leads').catch(errMsg)} aria-label="Download Excel" title="Download Excel"><Download size={18} /></button>}
-          {manager && <DeletedItems base="/leads" title="Deleted leads" onRestored={reload} name={(l) => l.name}
-            label={(l) => <><p className="font-medium">{l.name}</p><p className="text-xs text-ink-faint">{l.phone} {l.source} {l.owner?.name ? `| ${l.owner.name}` : ''}</p></>} />}
-          <div className="ml-auto flex rounded-md bg-blue-600 sm:ml-1 text-white">
-            <button type="button" onClick={() => setModal('add')} className="px-4 py-2 text-[14px] font-medium hover:bg-blue-700">Add Lead</button>
-            {manager && (
-              <Menu align="right" button={(toggle) => <button type="button" onClick={toggle} className="h-full border-l border-blue-400 px-2 hover:bg-blue-700" aria-label="More add options"><ChevronDown size={16} /></button>}>
-                {(close) => <>
-                  <MenuItem onClick={() => { close(); setModal('add'); }}><Plus size={14} />Add a lead</MenuItem>
-                  <MenuItem onClick={() => { close(); setModal('import'); }}><Upload size={14} />Import from Excel</MenuItem>
-                </>}
-              </Menu>
-            )}
-          </div>
+          {!!activeCount && <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 py-2 text-[13px] font-medium text-blue-700 hover:underline">
+            <FilterX size={15}/>Clear filters
+          </button>}
         </div>
+        {showFilters && (
+          <div className={`mt-3 grid grid-cols-2 items-center gap-x-2 gap-y-4 border-t border-primary-50 pt-4 sm:grid-cols-3 [&>div>button]:w-full ${manager ? 'xl:grid-cols-7' : 'xl:grid-cols-6'}`}>
+            <DateFilter label="Registered" from={filters.from} to={filters.to} range={filters.range} onChange={(v) => setFilters({ ...filters, ...v })} />
+            <MultiFilter label="Lead Stage" value={filters.stage} options={config.stages.map((st) => st.name)} onChange={(v) => setFilter('stage', v)} />
+            {manager && <MultiFilter label="Owner" value={filters.owner} options={owners} onChange={(v) => setFilter('owner', v)} />}
+            <MultiFilter label="Course" value={filters.course} options={opts.data?.course || []} onChange={(v) => setFilter('course', v)} />
+            <MultiFilter label="Country" value={filters.country} options={opts.data?.country || []} onChange={(v) => setFilter('country', v)} />
+            <MultiFilter label="State" value={filters.state} options={opts.data?.state || []} onChange={(v) => setFilter('state', v)} />
+            <button type="button" onClick={() => setDraft(filters)} className="flex h-[38px] items-center justify-center gap-1 rounded-md bg-primary-50 text-[13px] font-medium text-primary hover:bg-primary-100">
+              <ListFilter size={16} />Advanced{advActive ? ` (${advActive})` : ''}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Filter bar */}
-      {showFilters && (
-        <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-4 rounded-lg bg-white px-3 pb-3 pt-4 shadow-panel">
-          <button type="button" onClick={clearFilters} disabled={!activeCount} title={activeCount ? 'Clear all filters' : 'No filters applied'}
-            className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-md bg-blue-50 text-blue-600 ring-1 ring-blue-100 disabled:opacity-60">
-            {activeCount ? <FilterX size={17} /> : <ListFilter size={17} />}
-          </button>
-          <DateFilter label="User Registration Date" from={filters.from} to={filters.to} range={filters.range} onChange={(v) => setFilters({ ...filters, ...v })} />
-          <MultiFilter label="Lead Stage" value={filters.stage} options={config.stages.map((st) => st.name)} onChange={(v) => setFilter('stage', v)} />
-          {manager && <MultiFilter label="Lead Owner / Teams" value={filters.owner} options={owners} onChange={(v) => setFilter('owner', v)} />}
-          <MultiFilter label="Course" value={filters.course} options={opts.data?.course || []} onChange={(v) => setFilter('course', v)} />
-          <MultiFilter label="Registered Country" value={filters.country} options={opts.data?.country || []} onChange={(v) => setFilter('country', v)} />
-          <MultiFilter label="State" value={filters.state} options={opts.data?.state || []} onChange={(v) => setFilter('state', v)} />
-          <button type="button" onClick={() => setDraft(filters)} className="ml-auto flex items-center gap-1.5 text-[14px] font-medium text-blue-600 hover:underline">
-            <ListFilter size={16} />Advanced Filter{advActive ? ` (${advActive})` : ''}
-          </button>
-        </div>
-      )}
-
-      <div className="panel overflow-hidden">
+      <div className="panel rounded-xl">
         {/* Bulk bar */}
         {selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-b border-blue-100 bg-blue-50 px-3 py-2 text-sm">
@@ -350,14 +351,14 @@ export default function LeadManager() {
             hint={activeCount || filters.q ? 'Try clearing a filter.' : 'Leads arrive from your website form, Facebook, Google Ads and partner APIs, or add and import them here.'}
             action={activeCount || filters.q ? <Button variant="secondary" onClick={() => { clearFilters(); setQText(''); }}>Clear filters</Button> : <Button onClick={() => setModal('add')}><Plus size={16} />Add lead</Button>} />
         ) : (
-          <div className={`lead-list overflow-x-auto ${additional > 0 ? '' : 'lead-compact'} ${loading ? 'opacity-60' : ''}`}>
+          <div className={`lead-list ${additional > 0 ? 'overflow-x-auto' : 'lead-compact'} ${loading ? 'opacity-60' : ''}`}>
             <table style={{ minWidth: additional > 0 ? 1216 + additional * 150 : undefined }} className="w-full table-fixed border-separate border-spacing-0 text-[13px] [overflow-wrap:anywhere]">
-              <thead className="sticky top-0 z-20">
-                <tr className="[&>th]:border-b [&>th]:border-primary-100 [&>th]:bg-[#f8f9fc] [&>th]:px-2 [&>th]:py-2 [&>th]:text-left [&>th]:font-medium [&>th]:text-ink">
+              <thead className={additional > 0 ? undefined : "sticky top-14 z-20"}>
+                <tr className="[&>th]:border-b [&>th]:border-primary-100 [&>th]:bg-primary-50 [&>th]:px-2 [&>th]:py-2 [&>th]:text-left [&>th]:font-medium [&>th]:text-ink">
                   <th className="w-9"><input type="checkbox" aria-label="Select all shown" className="h-4 w-4 accent-blue-600" checked={allChecked}
                     onChange={() => setSelected(allChecked ? new Set() : new Set(items.map((l) => l._id)))} /></th>
-                  <th className={additional > 0 ? 'w-[218px]' : 'w-[18%]'}><button className="font-medium" onClick={() => sortBy('name')}>Registered Name<SortIcon k="name" /></button></th>
-                  <th className="w-[124px]"><button className="font-medium" onClick={() => sortBy('leadNo')}>Lead Number<SortIcon k="leadNo" /></button></th>
+                  <th className={additional > 0 ? 'w-[218px]' : 'w-[18%]'}><button className="font-medium" onClick={() => sortBy('name')}>Name<SortIcon k="name" /></button></th>
+                  <th className="w-[124px]"><button className="font-medium" onClick={() => sortBy('leadNo')}>Lead no.<SortIcon k="leadNo" /></button></th>
                   {shown.map((c) => <th key={c.key} className={c.key === 'email' ? (additional > 0 ? 'w-[256px]' : 'w-[21%]') : undefined}>{c.sort ? <button className="font-medium" onClick={() => sortBy(c.sort)}>{c.label}<SortIcon k={c.sort} /></button> : c.label}</th>)}
                 </tr>
               </thead>
@@ -365,7 +366,7 @@ export default function LeadManager() {
                 {items.map((l) => {
                   const fresh = l.stage === 'Untouched' && !l.firstContactAt;
                   return (
-                    <tr key={l._id} className="lead-row group cursor-pointer [&>td]:border-b [&>td]:border-primary-50 [&>td]:bg-white [&>td]:px-2 [&>td]:py-2 [&>td]:align-middle hover:[&>td]:bg-[#f5f8ff]" onClick={() => openLeadTab(l._id)}>
+                    <tr key={l._id} className={`lead-row group cursor-pointer ${selected.has(l._id) ? '[&>td]:!bg-blue-50' : ''} [&>td]:border-b [&>td]:border-primary-50 [&>td]:bg-white [&>td]:px-2 [&>td]:py-2 [&>td]:align-middle hover:[&>td]:bg-[#f5f8ff]`} onClick={() => openLeadTab(l._id)}>
                       <td className={`${fresh ? 'shadow-[inset_3px_0_0_#dc2626]' : ''}`} onClick={(e) => e.stopPropagation()} title={fresh ? 'Not contacted yet' : undefined}>
                         <input type="checkbox" aria-label={`Select ${l.name}`} className="h-4 w-4 accent-blue-600" checked={selected.has(l._id)}
                           onChange={() => { const st = new Set(selected); if (st.has(l._id)) st.delete(l._id); else st.add(l._id); setSelected(st); }} />
@@ -379,9 +380,10 @@ export default function LeadManager() {
                               if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
                               e.preventDefault();
                               openLeadTab(l._id);
-                            }} className="min-w-0 font-medium text-blue-600 hover:underline">
+                            }} className="min-w-0 font-semibold text-blue-700 hover:underline">
                             <span className="block">{l.name}</span>
                           </Link>
+                          {fresh && !cols.includes('stage') && <span className="block text-xs font-medium text-red-700">Untouched</span>}
                           </div>
                           <span className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
                             {l.enquiries > 1 && <Link to={`/leads/duplicates?q=${l.leadNo}`} className="mr-1 rounded bg-sand-100 px-1.5 py-1 text-xs text-sand-600 hover:underline" title="View repeat enquiries">×{l.enquiries}</Link>}

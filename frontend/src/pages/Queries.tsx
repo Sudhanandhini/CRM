@@ -99,13 +99,19 @@ function QueryCard({ item, admin, reload }: { item: StudentQuery; admin: boolean
 
 export default function Queries() {
   const { value, label } = useSectionTab('/queries');
-  return <QueryList key={value} group={value === 'all' ? '' : label + ' Query'} />;
+  const group = value === 'general' || value === 'admission' ? label + ' Query' : '';
+  return <QueryList key={group} group={group} />;
 }
 
 function QueryList({ group }: { group: string }) {
+  const { value, select, tabs } = useSectionTab('/queries');
   const admin = useAuth().user.role === 'admin';
   const [text, setText] = useState('');
-  const [params, setParams] = useState({ q: '', page: 1, status: '' });
+  const [groupStatus, setGroupStatus] = useState('all');
+  const status = group ? groupStatus : value;
+  const [search, setSearch] = useState('');
+  const [paging, setPaging] = useState({ status, page: 1 });
+  const params = { q: search, page: paging.status === status ? paging.page : 1, status: status === 'all' ? '' : status };
   const { data, loading, error, reload } = useFetch<{ items: StudentQuery[]; total: number; pageSize: number }>(admin ? '/queries' : '/queries/assigned', { ...params, group });
   useEffect(() => {
     window.addEventListener('focus', reload);
@@ -113,10 +119,11 @@ function QueryList({ group }: { group: string }) {
   }, [reload]);
   const pages = data ? Math.ceil(data.total / data.pageSize) : 0;
   useEffect(() => {
-    if (data && !loading && !error && params.page > Math.max(1, pages)) setParams(prev => ({ ...prev, page: Math.max(1, pages) }));
-  }, [data, loading, error, params.page, pages]);
+    if (paging.status !== status) setPaging({ status, page: 1 });
+    else if (data && !loading && !error && paging.page > Math.max(1, pages)) setPaging({ status, page: Math.max(1, pages) });
+  }, [data, loading, error, paging, status, pages]);
   const go = (page: number) => {
-    setParams({ ...params, page });
+    setPaging({ status, page });
     window.scrollTo(0, 0);
   };
   return <>
@@ -125,18 +132,18 @@ function QueryList({ group }: { group: string }) {
       actions={<Button variant="secondary" onClick={reload} disabled={loading}><RefreshCw size={15}/>Refresh</Button>} />
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3 shadow-panel">
       <div className="flex flex-wrap gap-1" role="group" aria-label="Query status">
-        {[['', 'All'], ['pending', 'Awaiting reply'], ['replied', 'Replied'], ...(admin ? [['unassigned', 'Unassigned']] : [])].map(([key, label]) =>
-          <button key={key} aria-pressed={params.status === key} onClick={() => setParams({ ...params, status: key, page: 1 })}
-            className={`rounded-lg px-3 py-2 text-sm font-medium ${params.status === key ? 'bg-primary text-white' : 'text-ink-soft hover:bg-primary-50'}`}>{label}</button>)}
+        {tabs.filter(([key]) => key !== 'general' && key !== 'admission').map(([key, label]) =>
+          <button key={key} aria-pressed={status === key} onClick={() => group ? setGroupStatus(key) : select(key)}
+            className={`rounded-lg px-3 py-2 text-sm font-medium ${status === key ? 'bg-primary text-white' : 'text-ink-soft hover:bg-primary-50'}`}>{key === 'all' ? 'All' : label}</button>)}
       </div>
       <form className="flex w-full flex-wrap items-center gap-2 sm:w-auto" onSubmit={e => {
         e.preventDefault();
-        setParams({ ...params, q: text.trim(), page: 1 });
+        setSearch(text.trim()); setPaging({ status, page: 1 });
       }}>
       <Input type="search" className="min-w-0 sm:!w-72" placeholder="Student, lead no., owner or question" aria-label="Search student queries"
         maxLength={150} value={text} onChange={e => setText(e.target.value)}/>
       <Button type="submit" disabled={loading}><Search size={16}/>Search</Button>
-      {params.q && <Button type="button" variant="ghost" onClick={() => { setText(''); setParams({ ...params, q: '', page: 1 }); }}>Clear</Button>}
+      {params.q && <Button type="button" variant="ghost" onClick={() => { setText(''); setSearch(''); setPaging({ status, page: 1 }); }}>Clear</Button>}
       </form>
     </div>
     {data && !error && <p aria-live="polite" className="mb-3 text-sm font-medium text-ink-soft">{data.total} {data.total === 1 ? 'query' : 'queries'}</p>}

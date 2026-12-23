@@ -13,11 +13,11 @@ import api from '../api';
 type NavItem = [to: string, label: string, icon: LucideIcon];
 const NAV: Record<string, NavItem[]> = {
   admin: [
-    ['/', 'Dashboard', LayoutDashboard], ['/leads', 'Leads', Target], ['/formdesk', 'Form Desk', ClipboardCheck], ['/documents', 'Documents', FolderOpen],
+    ['/', 'Dashboard', LayoutDashboard], ['/leads', 'Leads', Target], ['/formdesk', 'Admission Forms', ClipboardCheck], ['/documents', 'Documents', FolderOpen],
     ['/queries', 'Queries', MessagesSquare], ['/reports', 'Reports', FileSpreadsheet], ['/users', 'Users', Users], ['/permissions', 'Permissions', ShieldCheck],
   ],
   manager: [
-    ['/', 'Dashboard', LayoutDashboard], ['/leads', 'Leads', Target], ['/formdesk', 'Form Desk', ClipboardCheck], ['/documents', 'Documents', FolderOpen],
+    ['/', 'Dashboard', LayoutDashboard], ['/leads', 'Leads', Target], ['/formdesk', 'Admission Forms', ClipboardCheck], ['/documents', 'Documents', FolderOpen],
     ['/queries', 'Assigned queries', MessagesSquare], ['/reports', 'Reports', FileSpreadsheet], ['/users', 'Team', Users], ['/notifications', 'Notifications', Bell],
   ],
   counsellor: [
@@ -25,7 +25,7 @@ const NAV: Record<string, NavItem[]> = {
     ['/queries', 'Assigned queries', MessagesSquare], ['/reports', 'Reports', FileSpreadsheet], ['/notifications', 'Notifications', Bell],
   ],
   accounts: [
-    ['/', 'Dashboard', LayoutDashboard], ['/formdesk', 'Form Desk', ClipboardCheck], ['/reports', 'Reports', FileSpreadsheet], ['/notifications', 'Notifications', Bell],
+    ['/', 'Dashboard', LayoutDashboard], ['/formdesk', 'Admission Forms', ClipboardCheck], ['/reports', 'Reports', FileSpreadsheet], ['/notifications', 'Notifications', Bell],
   ],
 };
 /**
@@ -52,7 +52,9 @@ export function Wordmark({ light = false }: { light?: boolean }) {
   );
 }
 
-function SidebarMenu({ item: [path, label, Icon], unread, close }: { item: NavItem; unread: number; close: () => void }) {
+function SidebarMenu({ item: [path, label, Icon], unread, close, expanded, toggle }: {
+  item: NavItem; unread: number; close: () => void; expanded: boolean; toggle: () => void;
+}) {
   const { user } = useAuth();
   const { pathname, search } = useLocation();
   const leads = useLeadSections();
@@ -61,14 +63,12 @@ function SidebarMenu({ item: [path, label, Icon], unread, close }: { item: NavIt
   const links = isLeads ? leads : sectionTabs(path, user);
   const current = isLeads ? pathname : new URLSearchParams(search).get('tab');
   const selected = links.find(([key]) => key === current) || links[0];
-  const [expanded, setExpanded] = useState(active);
-  useEffect(() => { setExpanded(active); }, [active, pathname]);
   const id = (path.slice(1) || 'dashboard') + '-submenu';
 
   return (
     <div>
       <button type="button" aria-expanded={expanded} aria-controls={id}
-        onClick={() => setExpanded(!expanded)}
+        onClick={toggle}
         className={`flex w-full items-center gap-3 rounded-md border-l-[3px] px-3 py-2 text-sm ${active
           ? 'border-sand bg-primary-600 font-medium text-white' : 'border-transparent text-primary-200 hover:bg-primary-600/60 hover:text-white'}`}>
         <Icon size={17} strokeWidth={1.8} />{label}
@@ -97,8 +97,13 @@ export default function Layout() {
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const loc = useLocation();
+  const section = '/' + loc.pathname.split('/')[1];
+  const [expanded, setExpanded] = useState<string | null>(section);
 
-  useEffect(() => { setOpen(false); }, [loc.pathname]);
+  useEffect(() => {
+    setOpen(false);
+    setExpanded(section);
+  }, [loc.pathname, loc.search, section]);
   useEffect(() => {
     let alive = true;
     const poll = () => api.get('/notifications', { params: { limit: 1 } }).then((r) => alive && setUnread(r.data.unread)).catch(() => {});
@@ -118,7 +123,11 @@ export default function Layout() {
         </div>
         <p className="mx-6 mb-3 border-t border-primary-600 pt-3 text-xs text-primary-300">{ROLE_LABEL[user.role]}</p>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
-          {links.map(item => <SidebarMenu key={item[0]} item={item} unread={unread} close={() => setOpen(false)} />)}
+          {links.map(item => (
+            <SidebarMenu key={item[0]} item={item} unread={unread} close={() => setOpen(false)}
+              expanded={expanded === item[0]}
+              toggle={() => setExpanded(current => current === item[0] ? null : item[0])} />
+          ))}
         </nav>
         <button onClick={logout} className="mx-3 mb-2 flex items-center gap-3 rounded-md px-3 py-2 text-[14px] text-primary-200 hover:bg-primary-600/60 hover:text-white">
           <LogOut size={17} strokeWidth={1.8} />Sign out

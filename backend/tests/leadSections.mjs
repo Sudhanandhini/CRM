@@ -5,6 +5,8 @@ import leads from '../src/routes/leads.ts';
 import Lead, { LeadActivity } from '../src/models/Lead.ts';
 import Application from '../src/models/Application.ts';
 import { leadHandlers } from '../src/utils/leadReports.ts';
+import { nextOwner } from '../src/utils/leads.ts';
+import User from '../src/models/User.ts';
 
 const db = 'crm_sections_test_' + new mongoose.Types.ObjectId();
 await mongoose.connect('mongodb://127.0.0.1:27017/' + db);
@@ -80,6 +82,22 @@ try {
   const saved = await request('config', 'admin', { stages: cfg.stages, noActivityDays: 4 });
   assert.deepEqual(saved.stages[0].subStages, ['First', 'Second']);
   assert.equal((await request('config')).noActivityDays, 4);
+  const people = await User.create(['One', 'Two', 'Three'].map(name => ({
+    name, email: name + '@example.org', role: 'counsellor', password: String(new mongoose.Types.ObjectId()),
+  })));
+  const owners = people.map(person => ({ user: String(person._id), active: true }));
+  const rule = { field: 'course', value: ' MBA ', owners: [owners[1].user, owners[2].user] };
+  await request('config', 'admin', { owners, rules: [{ ...rule, owners: [] }] }, 400);
+  await request('config', 'admin', { owners, rules: [{ ...rule, value: '  ' }] }, 400);
+  const updatedRules = await request('config', 'admin', { owners, rules: [rule] });
+  assert.equal(updatedRules.rules[0].value, 'MBA');
+  assert.ok(updatedRules.rules[0]._id);
+  assert.equal(String(await nextOwner({ course: ' mba ' })), owners[1].user);
+  assert.equal(String(await nextOwner({ course: 'MBA' })), owners[2].user);
+  assert.equal(String(await nextOwner({ course: 'BCA' })), owners[0].user);
+  owners[1].active = false;
+  await request('config', 'admin', { owners, rules: updatedRules.rules });
+  assert.equal(String(await nextOwner({ course: 'MBA' })), owners[2].user);
   console.log('Pending, analytics, source exports and settings checks passed');
 } finally {
   server.close();

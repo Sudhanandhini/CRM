@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Phone, CheckCircle2 } from 'lucide-react';
+import { CountFilter, LeadContact } from './LeadListControls';
+import { CalendarDays, CalendarClock, UserPlus, Clock, CreditCard, AlertCircle, RefreshCw, ExternalLink, CheckCircle2 } from 'lucide-react';
 import api from '../../api';
-import { useFetch, PageHeader, Card, Button, Modal, Field, Input, Loading, Empty, Stat, Pagination, usePaged, fmtDateTime, toast, errMsg } from '../../components/ui';
-import { useIsManager, LeadTabs, StageBadge, useLeadConfig } from './shared';
+import { useFetch, Card, Button, Modal, Field, Input, Loading, Empty, Pagination, usePaged, fmtDateTime, toast, errMsg } from '../../components/ui';
+import { useIsManager, LeadNumber, LeadTabs, StageBadge, useLeadConfig } from './shared';
 
 const ago = (d: string) => {
   const h = Math.round((Date.now() - new Date(d).getTime()) / 3600000);
@@ -15,6 +16,7 @@ export default function LeadPending() {
   const manager = useIsManager();
   const { config } = useLeadConfig();
   const { data, loading, error, reload } = useFetch<any>('/leads/pending');
+  const [search, setSearch] = useState('');
   const [selected, setSection] = useState<string | null>(null);
   const [doneOf, setDoneOf] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -27,39 +29,51 @@ export default function LeadPending() {
   };
 
   const sections = [
-    { key: 'overdue', label: 'Overdue follow-ups', warn: true },
-    { key: 'dueToday', label: 'Due today' },
-    { key: 'upcoming', label: 'Upcoming follow-ups', note: 'After today' },
-    { key: 'untouched', label: 'Untouched leads', warn: !!data?.counts.untouchedLate,
-      note: data?.counts.untouchedLate ? `${data.counts.untouchedLate} waiting over ${data.untouchedHours}h` : undefined },
-    { key: 'idle', label: `No activity for ${data?.noActivityDays}+ days` },
-    { key: 'paymentPending', label: 'Applied, fee not paid' },
+    { key: 'overdue', label: 'Overdue follow-ups', icon: AlertCircle, warn: true },
+    { key: 'dueToday', label: 'Due today', icon: CalendarDays },
+    { key: 'upcoming', label: 'Upcoming follow-ups', icon: CalendarClock },
+    { key: 'untouched', label: 'Untouched leads', icon: UserPlus, warn: !!data?.counts.untouchedLate },
+    { key: 'idle', label: `Inactive for ${data?.noActivityDays}+ days`, icon: Clock },
+    { key: 'paymentPending', label: 'Payment pending', icon: CreditCard },
   ];
   const section = selected ?? ['overdue', 'dueToday', 'untouched', 'upcoming', 'idle', 'paymentPending']
     .find(key => data?.counts[key]) ?? 'overdue';
   const rows = data?.[section] || [];
-  const paged = usePaged<any>(rows, row => section + row._id);
+  const term = search.trim().toLowerCase();
+  const matches = !term ? rows : rows.filter(row => {
+    const lead = row.lead || row;
+    return [lead.name, lead.leadNo, lead.phone, lead.email, lead.owner?.name, lead.course, lead.source, row.title, lead.nextTask?.title]
+      .some(value => value?.toLowerCase().includes(term));
+  });
+  const paged = usePaged<any>(matches, row => section + row._id);
   const backlog = usePaged<any>(data?.byOwner);
 
   return (
     <>
       <LeadTabs />
-      <PageHeader title="Pending activity" subtitle={manager ? 'What needs attention across the team right now.' : 'What needs your attention right now.'}
-        actions={<Button variant="secondary" size="sm" loading={loading} onClick={reload}>Refresh</Button>} />
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-sans text-xl font-semibold">Pending activity</h1>
+          <p className="mt-1 text-sm text-ink-soft">{manager ? 'Review team follow-ups and leads that need attention.' : 'Review your follow-ups and leads that need attention.'} Updates every minute.</p>
+        </div>
+        <Button variant="secondary" loading={loading} onClick={reload}>{!loading && <RefreshCw size={15}/>}Refresh</Button>
+      </header>
       {error ? <Empty title="Could not load pending activity" hint={error} /> : !data ? <Loading /> : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {sections.map(s => (
-              <button key={s.key} aria-pressed={section === s.key} onClick={() => setSection(s.key)}
-                className={`min-w-0 rounded-lg text-left [overflow-wrap:anywhere] [&>div]:h-full [&>div]:rounded-lg ${section === s.key ? 'ring-2 ring-sand-400' : ''}`}>
-                <Stat label={s.label} value={data.counts[s.key] || 0} note={s.note} tone={s.warn && data.counts[s.key] ? 'warn' : ''} />
-              </button>
-            ))}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+            {sections.map(s => <CountFilter key={s.key} label={s.label} count={data.counts[s.key] || 0} icon={s.icon}
+              selected={section === s.key} urgent={s.warn} onSelect={() => { setSection(s.key); setSearch(''); }} />)}
           </div>
-          <div className={`mt-5 grid items-start gap-4 [overflow-wrap:anywhere] ${manager && data.byOwner.length ? 'xl:grid-cols-[minmax(0,1fr)_300px]' : ''}`}>
-            <Card title={sections.find(s => s.key === section)?.label} pad={false}>
-              {data.counts[section] > rows.length && <p className="px-4 py-2 text-xs text-ink-soft">Showing the first {rows.length} of {data.counts[section]}</p>}
-              {!rows.length && <Empty title="All clear" hint="Nothing waiting in this list." />}
+          <div className={`mt-4 grid items-start gap-4 [overflow-wrap:anywhere] [&_section]:rounded-xl [&_h2]:font-sans ${manager && data.byOwner.length ? 'xl:grid-cols-[minmax(0,1fr)_310px]' : ''}`}>
+            <Card pad={false}>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary-100 px-4 py-3">
+                <h2 className="text-base font-semibold">{sections.find(s => s.key === section)?.label}</h2>
+                {!!rows.length && <Input type="search" aria-label="Search this list" className="min-w-0 sm:!w-64" placeholder="Search this list" value={search}
+                  onChange={e => { setSearch(e.target.value); paged.setPage(0); }} />}
+              </div>
+              {section === 'untouched' && !!data.counts.untouchedLate && <p className="bg-amber-50 px-4 py-2 text-sm text-amber-900">{data.counts.untouchedLate} waiting over {data.untouchedHours} hours</p>}
+              {data.counts[section] > rows.length && <p className="px-4 py-2 text-xs text-ink-soft">Showing and searching the first {rows.length} of {data.counts[section]}.</p>}
+              {!rows.length ? <Empty title="All clear" hint="Nothing waiting in this list." /> : !matches.length && <Empty title="No matches in this list" action={<Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>}/>}
               <div className="divide-y divide-primary-100">
                 {paged.items.map(row => {
                   const lead = row.lead || row;
@@ -67,23 +81,25 @@ export default function LeadPending() {
                   const late = task && new Date(task.dueAt).getTime() < Date.now();
                   const waiting = section === 'untouched' && Date.now() - new Date(lead.createdAt).getTime() > data.untouchedHours * 3600000;
                   return <article key={row._id} className="grid gap-3 p-4 text-sm sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <Link to={`/leads/${lead._id}`} target="_blank" rel="noopener" className="font-semibold text-blue-600 hover:underline">{lead.name}</Link>
-                      <p className="text-xs text-ink-soft">{[lead.leadNo, lead.course, lead.source].filter(Boolean).join(' · ')}</p>
-                      {lead.phone && <a href={`tel:${lead.phone}`} className="inline-flex items-center gap-1.5 hover:underline"><Phone size={13}/>{lead.phone}</a>}
-                      {lead.email && <p className="text-ink-soft">{lead.email}</p>}
-                      {manager && <p className="text-xs text-ink-soft">Owner · {lead.owner?.name || 'Not assigned'}</p>}
+                    <div className="min-w-0 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link to={`/leads/${lead._id}`} target="_blank" rel="noopener" className="font-semibold text-blue-700 hover:underline">{lead.name} <ExternalLink size={13} className="inline"/></Link>
+                        <LeadNumber value={lead.leadNo}/>
+                      </div>
+                      <LeadContact phone={lead.phone} email={lead.email}/>
+                      <p className="text-xs text-ink-soft">{[lead.course, lead.source].filter(Boolean).join(' · ')}</p>
+                      {manager && <p className="text-xs text-ink-soft">Owner · {lead.owner?.name || 'Unassigned'}</p>}
                       {section === 'untouched' && <p className={`text-xs ${waiting ? 'font-medium text-red-700' : 'text-ink-soft'}`}>Received {fmtDateTime(lead.createdAt)} · {ago(lead.createdAt)}</p>}
                       {section === 'idle' && <p className="text-xs">Last activity · {lead.lastActivityAt ? ago(lead.lastActivityAt) : 'Never'}</p>}
                     </div>
-                    <div className="space-y-1.5 sm:border-l sm:border-primary-100 sm:pl-4">
+                    <div className="space-y-1.5 border-t border-primary-100 pt-3 sm:border-t-0 sm:pt-0 sm:border-l sm:border-primary-100 sm:pl-4">
                       <div className="flex flex-wrap items-center gap-2">
                         <StageBadge stage={lead.stage} config={config}/>
                         {lead.subStage && lead.subStage !== 'NA' && <span className="text-xs text-ink-soft">{lead.subStage}</span>}
                       </div>
                       {task ? <>
                         <p className="font-medium">{task.title}</p>
-                        <p className={late ? 'text-red-700' : 'text-primary'}>{late ? 'Overdue' : 'Due'} · {fmtDateTime(task.dueAt)}
+                        <p className={late ? 'font-medium text-red-700' : 'font-medium text-primary'}>{late ? 'Overdue' : 'Due'} · {fmtDateTime(task.dueAt)}
                           {task.meta?.endAt && <> – {fmtDateTime(task.meta.endAt)}</>}
                         </p>
                         {task.body && <p className="whitespace-pre-wrap text-ink-soft">{task.body}</p>}
@@ -92,7 +108,7 @@ export default function LeadPending() {
                         <Link to={`/leads/${lead._id}?tab=followups`} target="_blank" rel="noopener" className="font-medium text-blue-600 hover:underline">
                           {task || lead.nextFollowUp ? 'View follow-ups' : 'Schedule follow-up'}{lead.openTasks > 1 && ` (${lead.openTasks})`}
                         </Link>
-                        {task && <Button size="sm" variant="secondary" onClick={() => setDoneOf({ ...task, outcome: '' })}><CheckCircle2 size={14}/>Done</Button>}
+                        {task && <Button size="sm" onClick={() => setDoneOf({ ...task, leadName: lead.name, outcome: '' })}><CheckCircle2 size={14}/>Mark done</Button>}
                       </div>
                     </div>
                   </article>;
@@ -107,7 +123,7 @@ export default function LeadPending() {
                     <th className="p-2">Owner</th><th className="w-20 py-2 text-center">Untouched</th><th className="w-16 py-2 text-center">Overdue</th>
                   </tr></thead>
                   <tbody>{backlog.items.map(o => <tr key={o._id || 'unassigned'} className="border-t border-primary-50">
-                    <td className="p-2">{o.name}</td><td className="text-center">{o.untouched}</td>
+                    <td className="px-2 py-3 text-[13px]">{o.name}</td><td className="text-center">{o.untouched}</td>
                     <td className={`text-center ${o.overdue ? 'font-semibold text-red-700' : ''}`}>{o.overdue}</td>
                   </tr>)}</tbody>
                 </table>
@@ -117,9 +133,10 @@ export default function LeadPending() {
           </div>
         </>
       )}
-      <Modal open={!!doneOf} onClose={() => setDoneOf(null)} title={doneOf ? `Done: ${doneOf.title}` : ''}
+      <Modal open={!!doneOf} onClose={() => setDoneOf(null)} title="Complete follow-up"
         footer={<><Button variant="secondary" onClick={() => setDoneOf(null)}>Cancel</Button><Button onClick={markDone} loading={busy}>Mark done</Button></>}>
-        <Field label="Outcome"><Input value={doneOf?.outcome || ''} onChange={(e) => setDoneOf({ ...doneOf, outcome: e.target.value })} /></Field>
+        <p className="mb-3 text-sm">{doneOf?.leadName} · {doneOf?.title}</p>
+        <Field label="Outcome"><Input placeholder="What happened?" value={doneOf?.outcome || ''} onChange={(e) => setDoneOf({ ...doneOf, outcome: e.target.value })} /></Field>
       </Modal>
     </>
   );

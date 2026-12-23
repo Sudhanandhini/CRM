@@ -90,7 +90,18 @@ r.put('/config', allow('admin', 'manager'), ah(async (req, res) => {
   }
   for (const k of CONFIG_KEYS) if (req.body[k] !== undefined) cfg[k] = req.body[k];
   if (req.body.owners) cfg.owners = req.body.owners.map((o) => ({ user: o.user?._id || o.user, active: o.active !== false })).filter((o) => o.user);
-  if (req.body.rules) cfg.rules = req.body.rules.map((x) => ({ ...x, owners: (x.owners || []).map((o) => o?._id || o) })).filter((x) => x.field && x.value);
+  if (req.body.rules) {
+    const ownerIds = new Set(cfg.owners.map(o => String(o.user)));
+    cfg.rules = req.body.rules.map((rule, index) => {
+      const value = typeof rule.value === 'string' ? rule.value.trim() : '';
+      if (!value || !['country', 'source', 'level', 'course', 'campaign'].includes(rule.field)) {
+        throw new HttpError(400, `Choose a field and value for rule ${index + 1}`);
+      }
+      const owners = [...new Set((rule.owners || []).map(o => String(o?._id || o)).filter(id => ownerIds.has(id)))];
+      if (!owners.length) throw new HttpError(400, `Select at least one lead owner for rule ${index + 1}`);
+      return { _id: rule._id, field: rule.field, value, owners };
+    });
+  }
   if (req.body.stages) {
     const names = cfg.stages.map(s => (s.name || '').trim());
     if (names.includes('') || new Set(names.map(n => n.toLowerCase())).size !== names.length) {

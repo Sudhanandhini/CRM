@@ -23,7 +23,9 @@ export function sectionTabs(path: string, user: User): SectionTab[] {
       tabs.push(['folders', 'Folders'], ['templates', 'Letter templates']);
       break;
     case '/queries':
-      tabs.push(['all', 'All queries'], ['general', 'General'], ['admission', 'Admission'], ['payment', 'Payment'], ['technical', 'Technical']);
+      tabs.push(['all', 'All queries'], 
+        ['pending', 'Awaiting reply'], ['replied', 'Replied']);
+      if (role === 'admin') tabs.push(['unassigned', 'Unassigned']);
       break;
     case '/reports':
       tabs.push(['all', 'All reports']);
