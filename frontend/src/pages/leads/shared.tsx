@@ -70,15 +70,26 @@ export function LeadNumber({ value }: { value: string }) {
     }}>{value}<Copy size={12}/></button>;
 }
 
-export function LeadTabs({ right }: { right?: ReactNode }) {
+export function useLeadSections() {
   const manager = useIsManager();
-  const tabs: [string, string][] = [['/leads', 'Lead Manager'], ['/leads/duplicates', 'Duplicates'], ['/leads/pending', 'Pending activity'], ['/leads/analytics', 'Analytics']];
-  if (manager) tabs.push(['/leads/settings', 'Settings']);
+  const { user } = useAuth();
+  const tabs: [string, string][] = [
+    ['/leads', 'Lead Manager'],
+    ['/leads/duplicates', 'Duplicates'],
+    ['/leads/pending', 'Pending activity'],
+    ['/leads/analytics', 'Analytics'],
+  ];
+  if (manager || user.access?.includes('leads')) tabs.push(['/leads/settings', 'Settings']);
+  return tabs;
+}
+
+export function LeadTabs({ right, detail = false }: { right?: ReactNode; detail?: boolean }) {
+  const tabs = useLeadSections();
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       <nav aria-label="Lead sections" className="flex max-w-full flex-wrap gap-1 rounded-xl bg-white p-1 ring-1 ring-primary-100">
         {tabs.map(([to, label]) => (
-          <NavLink key={to} to={to} end
+          <NavLink key={to} to={to} end={!detail}
             className={({ isActive }) => `whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${isActive ? 'bg-primary text-white' : 'text-ink-soft hover:bg-primary-50'}`}>
             {label}
           </NavLink>

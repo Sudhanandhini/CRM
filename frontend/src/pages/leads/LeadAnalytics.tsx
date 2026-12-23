@@ -93,8 +93,8 @@ export default function LeadAnalytics() {
       {!valid ? <Card>Choose both dates and make sure the start date is on or before the end date.</Card>
         : error ? <Card><p className="mb-2 text-sm text-red-800">Could not load analytics. {error}</p><Button onClick={reload}>Retry</Button></Card>
         : loading || !data ? <Loading /> : (
-        <div className={loading ? 'opacity-60' : ''}>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(4,minmax(0,1fr))_minmax(190px,1.4fr)] [&>div:last-child]:col-span-2 md:[&>div:last-child]:col-span-1 [&>div]:[overflow-wrap:anywhere]">
             <Stat label="Leads" value={data.total} />
             <Stat label="Contacted" value={f.contacted} note={`${pct(f.contacted, f.total)} of leads`} />
             <Stat label="Applied" value={f.applied} note={`${pct(f.applied, f.total)} conversion`} />

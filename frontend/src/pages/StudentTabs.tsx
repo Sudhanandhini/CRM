@@ -168,12 +168,29 @@ export function MyQueries({ client, profile, reload }: { client: AxiosInstance; 
     } catch (e) { setError(errorOf(e)); refresh(); } finally { setBusy(false); }
   };
   const appLabel = profile.app ? `${profile.app.course || profile.course} application${profile.app.applicationNo ? ' ' + profile.app.applicationNo : ''}` : '';
-  const queries = profile.queries || [];
+  const [queries, setQueries] = useState<any[]>(profile.queries || []);
+  const [refreshError, setRefreshError] = useState(false);
+  useEffect(() => {
+    setQueries(profile.queries || []);
+    let active = true;
+    const checkReplies = async () => {
+      if (document.hidden) return;
+      try {
+        const { data } = await client.get('/queries');
+        if (active) { setQueries(data); setRefreshError(false); }
+      } catch { if (active) setRefreshError(true); }
+    };
+    void checkReplies();
+    const timer = window.setInterval(checkReplies, 60000);
+    window.addEventListener('focus', checkReplies);
+    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', checkReplies); };
+  }, [client, profile.queries]);
   return <section className="space-y-4">
+    {refreshError && <p role="alert" className="text-sm text-amber-800">Could not refresh replies. Your last saved questions are shown.</p>}
     {notice && <p role="status" className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
     {queries.length ? <>
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-sans text-lg font-semibold">Query history</h2><button className={button + ' inline-flex items-center gap-2'} onClick={show}><MessagesSquare size={16}/>Ask a Query</button></div>
-      {queries.map(q => <article key={q._id} className="rounded-lg border border-primary-100 bg-white p-5 shadow-sm">
+      {queries.map(q => <article key={q._id} className="rounded-xl border border-primary-100 bg-white p-5 shadow-sm [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div><p className="font-semibold text-primary">{q.meta?.category || 'General query'}</p>
             <p className="text-xs text-ink-soft">{[q.meta?.group, q.meta?.form].filter(Boolean).join(' · ')}</p></div>
@@ -181,6 +198,15 @@ export function MyQueries({ client, profile, reload }: { client: AxiosInstance; 
         </div>
         <p className="mt-3 whitespace-pre-wrap break-words text-sm">{q.body}</p>
         {q.meta?.attachment && <a className="mt-3 inline-flex items-center gap-1 text-sm text-blue-700 underline" href={fileUrl(q.meta.attachment.path)} target="_blank" rel="noreferrer"><Paperclip size={14}/>{q.meta.attachment.name}</a>}
+        {q.meta?.replies?.length ? q.meta.replies.map((reply, i) => (
+          <div key={i} className="mt-4 rounded-lg border-l-4 border-teal-600 bg-teal-50/60 p-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-teal-800">Admissions reply · {reply.author}</strong>
+              <time className="text-xs text-ink-soft">{when(reply.createdAt)}</time>
+            </div>
+            <p className="mt-2 whitespace-pre-wrap">{reply.body}</p>
+          </div>
+        )) : <p className="mt-3 inline-block rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">Awaiting reply</p>}
       </article>)}
     </> : <div className="grid place-items-center gap-3 rounded-lg border border-primary-100 bg-white p-10 text-center shadow-sm">
       <FileQuestion size={56} className="text-sand"/>

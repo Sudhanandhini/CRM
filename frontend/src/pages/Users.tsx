@@ -1,3 +1,4 @@
+import { useSectionTab } from '../components/sectionTabs';
 import { useState } from 'react';
 import { Plus, RotateCcw, ArrowLeft } from 'lucide-react';
 import api from '../api';
@@ -17,7 +18,7 @@ const BLANK = { name: '', email: '', role: 'counsellor', phone: '', department: 
 export default function Users() {
   const { user } = useAuth();
   const canEdit = user.role === 'admin';
-  const [role, setRole] = useState('counsellor');
+  const { value: role, select: setRole } = useSectionTab('/users');
   const [q, setQ] = useState('');
   const [active, setActive] = useState('');
   const showDeleted = active === 'deleted';

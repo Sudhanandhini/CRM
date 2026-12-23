@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import Student from '../models/Student.js';
+import User from '../models/User.js';
 import Lead, { LeadActivity } from '../models/Lead.js';
 import Application from '../models/Application.js';
 import LeadConfig from '../models/LeadConfig.js';
@@ -82,6 +83,18 @@ const queryUpload = multer({
 }).single('attachment');
 const removeUpload = (f?: Express.Multer.File) => f && fs.unlink(f.path).catch(() => undefined);
 
+const studentQueries = (lead: unknown) => LeadActivity.aggregate([
+  { $match: { lead, type: 'note', 'meta.event': 'studentQuery' } },
+  { $set: { latest: { $ifNull: ['$meta.lastReplyAt', '$createdAt'] } } },
+  { $sort: { latest: -1, _id: -1 } }, { $limit: 50 },
+  { $project: { body: 1, createdAt: 1, 'meta.group': 1, 'meta.category': 1, 'meta.form': 1, 'meta.attachment': 1,
+    'meta.replies.body': 1, 'meta.replies.createdAt': 1, 'meta.replies.author': 1 } },
+]);
+
+r.get('/queries', ah(async (_req, res) => {
+  res.json(await studentQueries(res.locals.lead._id));
+}));
+
 r.post('/queries', limit(10), (req, res, next) => queryUpload(req, res, (e: any) => next(e?.code === 'LIMIT_FILE_SIZE' ? new HttpError(400, 'The attachment must be 2 MB or smaller.') : e)), ah(async (req, res) => {
   const { s, lead } = res.locals;
   try {
@@ -101,7 +114,14 @@ r.post('/queries', limit(10), (req, res, next) => queryUpload(req, res, (e: any)
     await logActivity(lead, 'note', 'Student submitted a query', {
       body, meta: { event: 'studentQuery', group, category, form: formLabel, attachment },
     });
-    if (lead.owner) await notifyUsers([lead.owner], { title: `Student query: ${category}`, body: `${lead.name}: ${body.slice(0, 120)}`, link: `/leads/${lead._id}` });
+    // A notification failure must not undo an accepted upload or prompt a duplicate submission.
+    if (lead.owner) {
+      try {
+        const owner = await User.findOne({ _id: lead.owner, active: true }).select('role');
+        if (owner) await notifyUsers([owner._id], { title: `Student query: ${category}`, body: `${lead.name}: ${body.slice(0, 120)}`,
+          link: owner.role === 'accounts' ? `/leads/${lead._id}` : '/queries' });
+      } catch (error) { console.error('Student query notification failed', error); }
+    }
     res.status(201).json({ ok: true });
   } catch (e) { await removeUpload(req.file); throw e; }
 }));
@@ -138,8 +158,7 @@ r.get('/me', ah(async (_req, res) => {
     app = { _id, applicationNo, status, awaitingPayment, submittedAt, course, fee, payment,
       progress: applicationProgress(saved, cfg.formFields, cfg.requiredDocs).sections };
   }
-  const queries = await LeadActivity.find({ lead: lead._id, type: 'note', 'meta.event': 'studentQuery' })
-    .select('body createdAt meta.group meta.category meta.form meta.attachment').sort({ createdAt: -1 }).limit(50);
+  const queries = await studentQueries(lead._id);
   res.json({ queries, queryCategories: QUERY_CATEGORIES, joined: s.createdAt, name: lead.name, email: s.email, phone: s.phone, alternate: s.alternate || '', state: lead.state || '',
     country: lead.country || 'India', city: lead.city || '', course: lead.course, qualification: s.qualification || '',
     programFB: lead.extra?.programFB || '', qualificationFB: lead.extra?.qualificationFB || '',

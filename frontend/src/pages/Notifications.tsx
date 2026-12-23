@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useSectionTab } from '../components/sectionTabs';
+import { useEffect, useState } from 'react';
 import api from '../api';
 import { Link } from 'react-router-dom';
 import { useFetch, usePaged, Pagination, PageHeader, Card, Button, Loading, Empty, Tabs, fmtDateTime, errMsg } from '../components/ui';
 
 export default function Notifications() {
   const { data, loading, reload, setData } = useFetch('/notifications', { limit: 100 });
-  const [tab, setTab] = useState('unread');
+  const { value: tab, select: setTab } = useSectionTab('/notifications');
   // Items read during this visit stay in the Unread tab (shown as read) so the list doesn't jump.
   const [justRead, setJustRead] = useState<any[]>([]);
+  useEffect(() => { setJustRead([]); }, [tab]);
   const items = (data?.items || []).filter((n) => tab === 'all' || !n.read || justRead.includes(n._id));
   const paged = usePaged(items);
   // Lets the header bell and sidebar badge refresh straight away instead of on the next poll.
@@ -24,7 +26,7 @@ export default function Notifications() {
     <>
       <PageHeader title="Notifications" subtitle={data ? `${data.unread} unread` : ''}
         actions={data?.unread > 0 && <Button variant="secondary" onClick={readAll}>Mark all as read</Button>} />
-      <Tabs tabs={[{ value: 'unread', label: `Unread${data?.unread ? ` (${data.unread})` : ''}` }, { value: 'all', label: 'All notifications' }]} value={tab} onChange={(t) => { setTab(t); setJustRead([]); }} />
+      <Tabs tabs={[{ value: 'unread', label: `Unread${data?.unread ? ` (${data.unread})` : ''}` }, { value: 'all', label: 'All notifications' }]} value={tab} onChange={setTab} />
       <Card pad={false}>
         {loading ? <Loading /> : !items.length ? (tab === 'unread' && data.items.length
           ? <Empty title="You're all caught up" hint="No unread messages or notifications." action={<Button variant="secondary" onClick={() => setTab('all')}>View all notifications</Button>} />

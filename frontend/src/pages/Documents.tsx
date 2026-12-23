@@ -1,3 +1,4 @@
+import { useSectionTab } from '../components/sectionTabs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Folder as FolderIcon, FolderPlus, FileText, Upload, Send, Trash2, ChevronRight, Plus, PencilLine } from 'lucide-react';
@@ -196,7 +197,7 @@ function Templates() {
 }
 
 export default function Documents() {
-  const [tab, setTab] = useState('folders');
+  const { value: tab, select: setTab } = useSectionTab('/documents');
   return (
     <>
       <PageHeader title="Documents" subtitle="Need folders for brochures, fee structures and every lead's documents, plus letter templates." />

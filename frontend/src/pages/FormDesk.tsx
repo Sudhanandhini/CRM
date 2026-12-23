@@ -1,3 +1,4 @@
+import { useSectionTab } from '../components/sectionTabs';
 import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Copy, Download, ExternalLink, Plus, Trash2, ArrowUp, ArrowDown, ChevronDown, ChevronUp } from 'lucide-react';
@@ -211,10 +212,11 @@ function FormSettings() {
 
 export default function FormDesk() {
   const { user } = useAuth();
-  const canEditForm = ['admin', 'manager'].includes(user.role) && (!user.actualRole || user.access?.includes('leads'));
+  const { value, select, tabs } = useSectionTab('/formdesk');
+  const canEditForm = tabs.some(([key]) => key === 'settings');
   const canReview = ['admin', 'manager'].includes(user.role);
-  const [tab, setTab] = useState('applications');
-  const [status, setStatus] = useState('submitted');
+  const tab = value === 'settings' ? 'settings' : 'applications';
+  const status = value === 'all' ? '' : value === 'settings' ? 'submitted' : value;
   const [f, setF] = useState({ q: '', payment: '' });
   const { data, loading, reload } = useFetch<any>('/applications', { status, ...(f.payment && { payment: f.payment }), ...(f.q && { q: f.q }) });
   const { config } = useLeadConfig();
@@ -228,7 +230,7 @@ export default function FormDesk() {
           <Button variant="secondary" onClick={() => navigator.clipboard?.writeText(applyUrl).then(() => toast('Apply link copied'))}><Copy size={15} />Copy apply link</Button>
           <a href="/apply" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md bg-white px-4 py-2 text-[14px] font-medium text-primary ring-1 ring-primary-200 hover:bg-primary-50"><ExternalLink size={15} />Open form</a>
         </>} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'applications', label: 'Applications' }, ...(canEditForm ? [{ value: 'settings', label: 'Form and fees' }] : [])]} />
+      <Tabs value={tab} onChange={next => { if (next !== tab) select(next === 'settings' ? next : 'submitted'); }} tabs={[{ value: 'applications', label: 'Applications' }, ...(canEditForm ? [{ value: 'settings', label: 'Form and fees' }] : [])]} />
       {tab === 'settings' ? <FormSettings /> : (
         <>
           {data && (
@@ -240,7 +242,7 @@ export default function FormDesk() {
               <Stat label="Fees collected" value={inr(data.collected)} note={`${data.paidCount} payments`} />
             </div>
           )}
-          <Tabs value={status} onChange={setStatus} tabs={STATUSES} />
+          <Tabs value={status} onChange={next => select(next || 'all')} tabs={STATUSES} />
           <Card pad={false}>
             <FilterBar>
               <SearchBox placeholder="Search name, email, mobile or application number" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />

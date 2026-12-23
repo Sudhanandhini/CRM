@@ -277,20 +277,31 @@ r.get('/pending', allow('admin', 'manager', 'counsellor'), ah(async (req, res) =
     return { rows: result.rows.filter(row => row.lead), owners: result.owners, total: result.owners.reduce((sum, row) => sum + row.n, 0) };
   };
 
-  const [untouched, dueToday, overdue, idle, paymentPending] = await Promise.all([
+  const [untouched, dueToday, overdue, upcoming, idle, paymentPending] = await Promise.all([
     Lead.find({ ...s, stage: 'Untouched', firstContactAt: null }).sort({ createdAt: 1 }).limit(100).populate('owner', 'name').select(leadSel).lean(),
     followUps({ $gte: today.start, $lte: today.end }),
     followUps({ $lt: now }),
+    followUps({ $gt: today.end }),
     Lead.find(idleFilter)
       .sort({ lastActivityAt: 1 }).limit(100).populate('owner', 'name').select(leadSel).lean(),
     Lead.find({ ...s, payment: 'pending' }).sort({ updatedAt: -1 }).limit(100).populate('owner', 'name').select(leadSel).lean(),
   ]);
+  // The next open task may be outside the first 100 results of a follow-up list.
+  const nextTasks = await LeadActivity.aggregate([
+    { $match: { type: 'followup', doneAt: null, lead: { $in: untouched.map(l => l._id) } } },
+    { $sort: { dueAt: 1, _id: 1 } },
+    { $group: { _id: '$lead', open: { $sum: 1 }, next: { $first: {
+      _id: '$_id', title: '$title', body: '$body', dueAt: '$dueAt', meta: { endAt: '$meta.endAt' },
+    } } } },
+  ]);
+  const tasksByLead = new Map(nextTasks.map(t => [String(t._id), t]));
   const count = (f) => Lead.countDocuments(f);
   const counts = {
     untouched: await count({ ...s, stage: 'Untouched', firstContactAt: null }),
     untouchedLate: await count({ ...s, stage: 'Untouched', firstContactAt: null, createdAt: { $lt: untouchedBefore } }),
     dueToday: dueToday.total,
     overdue: overdue.total,
+    upcoming: upcoming.total,
     idle: await count(idleFilter),
     paymentPending: await count({ ...s, payment: 'pending' }),
   };
@@ -307,7 +318,14 @@ r.get('/pending', allow('admin', 'manager', 'counsellor'), ah(async (req, res) =
     byOwner = users.map((x) => ({ _id: x._id, name: x.name, untouched: u.find((y) => String(y._id) === String(x._id))?.n || 0, overdue: o.find((y) => String(y._id) === String(x._id))?.n || 0 }))
       .sort((a, b) => b.untouched + b.overdue - (a.untouched + a.overdue));
   }
-  res.json({ counts, untouched, dueToday: dueToday.rows, overdue: overdue.rows, idle, paymentPending, byOwner, untouchedHours: cfg.untouchedHours, noActivityDays: cfg.noActivityDays });
+  res.json({
+    counts, untouched: untouched.map(l => {
+      const tasks = tasksByLead.get(String(l._id));
+      return { ...l, nextTask: tasks?.next || null, openTasks: tasks?.open || 0 };
+    }),
+    dueToday: dueToday.rows, overdue: overdue.rows, upcoming: upcoming.rows,
+    idle, paymentPending, byOwner, untouchedHours: cfg.untouchedHours, noActivityDays: cfg.noActivityDays,
+  });
 }));
 
 /* ---------------- analytics (dashboard) ---------------- */

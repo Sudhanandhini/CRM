@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ArrowUp, ArrowDown, Trash2, Plus, Copy, KeyRound } from 'lucide-react';
 import api from '../../api';
 import { useFetch, PageHeader, Card, Button, Modal, Field, Input, Select, Loading, Badge, Tabs, fmtDateTime, toast, errMsg } from '../../components/ui';
@@ -257,14 +257,14 @@ document.getElementById('vq-enquiry').addEventListener('submit', async (e) => {
 }
 
 export default function LeadSettings() {
-  const { config, loading, error, reload, setData } = useLeadConfig();
-  const [cfg, setCfg] = useState<LeadConfig | null>(null);
+  const { config, data, loading, error, reload, setData } = useLeadConfig();
+  const [draft, setCfg] = useState<LeadConfig | null>(null);
+  const cfg = draft ?? config;
   const [tab, setTab] = useState('owners');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!loading && !error) setCfg(config); }, [loading, error, config]);
-  const dirty = cfg && JSON.stringify(cfg) !== JSON.stringify(config);
+  const dirty = draft && JSON.stringify(draft) !== JSON.stringify(config);
   const save = async () => {
-    const { owners, rules, stages, sources, untouchedHours, noActivityDays, emails } = cfg!;
+    const { owners, rules, stages, sources, untouchedHours, noActivityDays, emails } = cfg;
     if (![untouchedHours, noActivityDays].every(n => Number.isInteger(n) && n > 0)) {
       setTab('automation');
       return toast('Enter a positive whole number for hours and days', 'error');
@@ -276,7 +276,7 @@ export default function LeadSettings() {
     setBusy(true);
     try {
       const { data } = await api.put('/leads/config', { owners: owners.map((o) => ({ user: o.user._id, active: o.active })), rules, stages, sources, untouchedHours, noActivityDays, emails });
-      setData(data); toast('Lead settings saved');
+      setData(data); setCfg(null); toast('Lead settings saved');
     } catch (e) { errMsg(e); } finally { setBusy(false); }
   };
   return (
@@ -284,16 +284,13 @@ export default function LeadSettings() {
       <LeadTabs />
       <PageHeader title="Settings" subtitle="Who receives leads, the stages they move through, automatic emails and integrations."
         actions={tab !== 'integrations' && <Button onClick={save} loading={busy} disabled={!dirty || loading || !!error}>Save changes</Button>} />
-      {error ? <Card><p className="mb-2 text-sm text-red-800">Could not load settings. {error}</p><Button onClick={reload}>Retry</Button></Card> : !cfg ? <Loading /> : (
+      {error ? <Card><p className="mb-2 text-sm text-red-800">Could not load settings. {error}</p><Button onClick={reload}>Retry</Button></Card> : !data ? <Loading /> : (
         <>
-          <Tabs value={tab} onChange={next => {
-            if (next === 'integrations' && dirty) return toast('Save your changes before opening integrations', 'error');
-            setTab(next);
-          }} tabs={[{ value: 'owners', label: 'Owners and assignment' }, { value: 'stages', label: 'Stages and sources' }, { value: 'automation', label: 'Automation' }, { value: 'integrations', label: 'Integrations' }]} />
+          <Tabs value={tab} onChange={setTab} tabs={[{ value: 'owners', label: 'Owners and assignment' }, { value: 'stages', label: 'Stages and sources' }, { value: 'automation', label: 'Automation' }, { value: 'integrations', label: 'Integrations' }]} />
           {tab === 'owners' && <OwnersTab cfg={cfg} setCfg={setCfg} />}
           {tab === 'stages' && <StagesTab cfg={cfg} setCfg={setCfg} />}
           {tab === 'automation' && <AutomationTab cfg={cfg} setCfg={setCfg} />}
-          {tab === 'integrations' && <IntegrationsTab cfg={cfg} reload={reload} />}
+          {tab === 'integrations' && <IntegrationsTab cfg={config} reload={reload} />}
           {dirty && tab !== 'integrations' && <p className="mt-4 flex items-center gap-2 text-sm text-amber-800"><Badge tone="amber">Unsaved</Badge>Save to apply these changes.</p>}
         </>
       )}

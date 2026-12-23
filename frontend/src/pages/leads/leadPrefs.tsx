@@ -13,7 +13,7 @@ export const LOCKED_TAB = 'details';
 export const LOCKED_CARD = 'profile';
 
 export const TAB_LABELS: Record<string, string> = {
-  details: 'Lead Details', timeline: 'Timeline', calendar: 'Follow-ups', notes: 'Notes', comm: 'Communication Logs', docs: 'Documents', calls: 'Call Logs', remarks: 'Remarks',
+  details: 'Lead Details', timeline: 'Timeline', calendar: 'Follow-ups',  comm: 'Communication Logs', docs: 'Documents', calls: 'Call Logs', remarks: 'Remarks',
 };
 export const ACTION_LABELS: Record<string, string> = {
   stage: 'Change Stage', event: 'Add Event', note: 'View Notes', email: 'Communicate (Email)', call: 'Call', whatsapp: 'WhatsApp', sms: 'SMS',
@@ -25,7 +25,7 @@ export const CARD_LABELS: Record<string, string> = {
 const COLLAPSIBLE = ['assignment'];
 
 export const DEFAULT_PREFS: Prefs = {
-  tabs: ['details', 'timeline', 'calendar', 'notes', 'comm', 'docs', 'calls', 'remarks'],
+  tabs: ['details', 'timeline', 'calendar',  'comm', 'docs', 'calls', 'remarks'],
   side: ['reassign', 'event', 'note', 'email', 'call', 'stage', 'whatsapp', 'sms', 'logcall', 'applink', 'edit'],
   head: ['event', 'applink'],
   cards: ['profile', 'assignment'],

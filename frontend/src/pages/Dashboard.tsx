@@ -1,3 +1,4 @@
+import { useSectionTab } from '../components/sectionTabs';
 import { Link } from 'react-router-dom';
 import { Phone } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -13,6 +14,7 @@ const more = (to: string, label: string) => <Link to={to} className="text-sm fon
 
 /** Leads home for Super Admin, Admission Manager and Counsellors: last 30 days, what needs attention, newest leads. */
 function LeadHome({ manager }: { manager: boolean }) {
+  const { value } = useSectionTab('/');
   const { config } = useLeadConfig();
   const range = { from: isoDate(new Date(Date.now() - 29 * 864e5)), to: isoDate() };
   const a = useFetch<any>('/leads/analytics', range);
@@ -32,8 +34,8 @@ function LeadHome({ manager }: { manager: boolean }) {
       </div>
       {a.error && <p className="mt-3 text-sm text-red-800">Lead figures could not be loaded: {a.error}</p>}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <Card title="Needs attention" actions={more('/leads/pending', 'Pending activity')}>
+      <div className={`mt-6 grid gap-6 ${value === 'overview' ? 'lg:grid-cols-2' : ''}`}>
+        {(value === 'overview' || value === 'attention') && <Card title="Needs attention" actions={more('/leads/pending', 'Pending activity')}>
           <ul className="divide-y divide-primary-50 text-[14px]">
             {[
               ['Overdue follow-ups', c.overdue, '/leads/pending', true],
@@ -48,11 +50,11 @@ function LeadHome({ manager }: { manager: boolean }) {
               </li>
             ))}
           </ul>
-        </Card>
-        <Card title="Leads by source (30 days)" actions={more('/leads/analytics', 'Analytics')}>
+        </Card>}
+        {(value === 'overview' || value === 'sources') && <Card title="Leads by source (30 days)" actions={more('/leads/analytics', 'Analytics')}>
           <BarList rows={(a.data?.bySource || []).map((s) => ({ key: s.source, label: s.source, value: s.leads, note: `${s.applied} applied` }))} />
-        </Card>
-        <Card title="Newest leads" pad={false} className="lg:col-span-2" actions={more('/leads', 'Lead Manager')}>
+        </Card>}
+        {(value === 'overview' || value === 'recent') && <Card title="Newest leads" pad={false} className={value === 'overview' ? 'lg:col-span-2' : ''} actions={more('/leads', 'Lead Manager')}>
           {!recent.data?.items?.length ? <Empty title="No leads yet" /> : (
             <Table rows={recent.data.items} columns={[
               { label: 'Name', render: (l) => <Link to={`/leads/${l._id}`} className="font-medium text-primary-500 hover:underline">{l.name}</Link> },
@@ -64,7 +66,7 @@ function LeadHome({ manager }: { manager: boolean }) {
               { label: 'Came in', render: (l) => fmtDateTime(l.createdAt) },
             ]} />
           )}
-        </Card>
+        </Card>}
       </div>
     </>
   );
@@ -72,19 +74,20 @@ function LeadHome({ manager }: { manager: boolean }) {
 
 /** Accounts home: application fees collected and pending. */
 function AccountsHome() {
+  const { value } = useSectionTab('/');
   const { data, loading } = useFetch<any>('/applications', {});
   if (loading || !data) return <Loading />;
   const pending = data.items.filter((x) => x.payment?.status === 'pending');
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      {value === 'overview' && <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Fees collected" value={inr(data.collected)} note={`${data.paidCount} payments`} />
         <Stat label="Payment pending" value={pending.length} note={inr(pending.reduce((s, x) => s + (x.fee || 0), 0))} />
         <Stat label="Submitted applications" value={data.counts.submitted || 0} />
         <Stat label="Approved" value={data.counts.approved || 0} />
-      </div>
+      </div>}
       <Card title="Waiting for payment" pad={false} className="mt-6" actions={more('/formdesk', 'Form Desk')}>
-        <Table rows={pending.slice(0, 10)} empty="No pending payments" columns={[
+        <Table rows={value === 'payments' ? pending : pending.slice(0, 10)} empty="No pending payments" columns={[
           { label: 'Application', render: (x) => <><p className="font-medium">{x.applicationNo}</p><p className="text-xs text-ink-faint">{fmtDate(x.submittedAt)}</p></> },
           { label: 'Student', render: (x) => <>{x.name}<p className="text-xs text-ink-faint">{x.phone}</p></> },
           { label: 'Course', render: (x) => [x.level, x.course].filter(Boolean).join(' / ') },

@@ -59,7 +59,7 @@ export default function App() {
         <Route path="leads/:id" element={<Guard section="leads" roles={LEAD_ROLES}><LeadDetails /></Guard>} />
         <Route path="formdesk" element={<Guard section="formdesk" roles={['admin', 'manager', 'accounts']}><FormDesk /></Guard>} />
         <Route path="documents" element={<Guard section="documents" roles={LEAD_ROLES}><Documents /></Guard>} />
-        <Route path="queries" element={<Guard roles={['admin']}><Queries /></Guard>} />
+        <Route path="queries" element={<Guard roles={LEAD_ROLES}><Queries /></Guard>} />
         <Route path="reports" element={<Guard section="reports"><Reports /></Guard>} />
         <Route path="users" element={<Guard section="users" roles={['admin', 'manager']}><UsersPage /></Guard>} />
         <Route path="permissions" element={<Guard roles={['admin']}><Permissions /></Guard>} />

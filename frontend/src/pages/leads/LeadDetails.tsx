@@ -2,7 +2,7 @@ import StageDrawer from './StageDrawer';
 import { communicationSummary } from './communicationSummary';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Phone, MessageCircle, Mail, MessageSquare, Link2, CalendarClock, CalendarPlus, StickyNote, Shuffle, PencilLine, Upload, Send, Trash2, FilePlus2,
   FileText, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, User, History, PhoneCall, FolderOpen, MoreHorizontal, Check, Copy, ArrowRightLeft,
@@ -13,7 +13,7 @@ import {
   useFetch, Button, Modal, Field, Input, Textarea, Select, Loading, Empty, Badge, StatusBadge, FilePicker,
   fmtDate, fmtDateTime, inr, toast, errMsg,
 } from '../../components/ui';
-import { useLeadConfig, useIsManager, CALL_OUTCOMES, waLink } from './shared';
+import { LeadTabs, useLeadConfig, useIsManager, CALL_OUTCOMES, waLink } from './shared';
 import { MultiFilter, DateFilter, Menu, MenuItem } from './filterControls';
 import { TimelineList, ACTION_GROUPS, COMM_TYPES, filterActs } from './leadTimeline';
 import { loadPrefs, ACTION_LABELS, TAB_LABELS } from './leadPrefs';
@@ -136,7 +136,8 @@ export default function LeadDetails() {
   const manager = useIsManager();
   const { config } = useLeadConfig();
   const { data, loading, error, reload } = useFetch<any>(`/leads/${id}`);
-  const [tab, setTab] = useState('timeline');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(() => params.get('tab') === 'followups' ? 'calendar' : 'timeline');
   const [remark, setRemark] = useState('');
   useEffect(() => { setRemark(''); }, [id]);
   useEffect(() => {
@@ -259,6 +260,7 @@ export default function LeadDetails() {
 
   return (
     <>
+      <LeadTabs detail />
       {/* Title bar */}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="font-sans text-2xl font-semibold tracking-tight text-primary">Lead Details</h1>
@@ -325,7 +327,7 @@ export default function LeadDetails() {
           </ol>
 
           <div className="rounded-2xl bg-white shadow-panel">
-            <nav className="flex flex-wrap gap-1 border-b border-slate-100 p-2" role="tablist" aria-label="Lead sections">
+            <nav className="flex flex-wrap gap-1 border-b border-slate-100 p-2" role="tablist" aria-label="Lead record">
               {TABS.map(([v, label, Icon]) => (
                 <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)}
                   className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${tab === v ? 'bg-primary text-white' : 'text-ink-soft hover:bg-primary-50 hover:text-primary'}`}>

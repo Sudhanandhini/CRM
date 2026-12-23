@@ -1,3 +1,4 @@
+import { useSectionTab } from '../components/sectionTabs';
 import { useEffect, useState } from 'react';
 import api from '../api';
 import { useFetch, PageHeader, Card, Table, Button, Loading, toast, errMsg } from '../components/ui';
@@ -18,6 +19,7 @@ const SECTIONS = [
 const ROLES = [{ value: 'manager', label: 'Admission Manager' }, { value: 'counsellor', label: 'Counsellor' }, { value: 'accounts', label: 'Accounts' }];
 
 export default function Permissions() {
+  const { value, label } = useSectionTab('/permissions');
   const { data, loading } = useFetch('/permissions');
   const [perm, setPerm] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -33,13 +35,13 @@ export default function Permissions() {
 
   return (
     <>
-      <PageHeader title="Permissions" subtitle="Give a role full Super Admin access to a section. Unticked, the role keeps its usual access shown in grey."
+      <PageHeader title={value === 'all' ? 'Permissions' : `Permissions · ${label}`} subtitle="Give a role full Super Admin access to a section. Unticked, the role keeps its usual access shown in grey."
         actions={<Button onClick={save} loading={busy} disabled={!changed}>Save changes</Button>} />
       {loading || !perm ? <Loading /> : (
         <Card pad={false}>
           <Table rows={SECTIONS.map((s) => ({ ...s, _id: s.key }))} columns={[
             { label: 'Section', render: (s) => <><p className="font-medium">{s.label}</p><p className="max-w-sm text-xs text-ink-faint">With full access: {s.grants}</p></> },
-            ...ROLES.map((r) => ({
+            ...ROLES.filter(r => value === 'all' || r.value === value).map((r) => ({
               label: r.label,
               render: (s) => (
                 <label className="flex items-start gap-2 text-sm">
