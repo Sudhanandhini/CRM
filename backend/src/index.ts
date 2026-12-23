@@ -8,6 +8,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { connectDB } from './config/db.js';
+import { backfillLeadNumbers } from './models/Lead.js';
 import { protect, grant } from './middleware/auth.js';
 import { notFound, errorHandler } from './middleware/error.js';
 import { startLeadScheduler } from './utils/leads.js';
@@ -21,6 +22,7 @@ import leads from './routes/leads.js';
 import applications from './routes/applications.js';
 import documents from './routes/documents.js';
 import student from './routes/student.js';
+import queries from './routes/queries.js';
 import publicRoutes from './routes/public.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +47,7 @@ app.use('/api/public/enquiry', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, 
 app.use('/api/public/apply', rateLimit({ windowMs: 15 * 60 * 1000, limit: 300 }));
 app.use('/api/public/leads', rateLimit({ windowMs: 60 * 1000, limit: 120 }));
 app.use('/api/student', student);
+app.use('/api/queries', queries);
 app.use('/api/public', publicRoutes);
 app.use('/api/users', protect, grant('users'), users);
 app.use('/api/notifications', protect, notifications);
@@ -66,6 +69,7 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 connectDB()
+  .then(backfillLeadNumbers)
   .then(() => {
     app.listen(PORT, () => console.log(`Vidyqora Lead Manager API on :${PORT}`));
     startLeadScheduler();

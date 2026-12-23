@@ -9,7 +9,7 @@ import Lead from '../models/Lead.js';
 import Application from '../models/Application.js';
 import { ah, allow, HttpError } from '../middleware/auth.js';
 import { upload, toFiles, UPLOAD_DIR, MAX_FILES } from '../middleware/upload.js';
-import { trashRoutes } from '../utils/softDelete.js';
+import { trashRoutes } from '../utils/trashRoutes.js';
 import { leadFolder } from '../utils/applications.js';
 import { logActivity } from '../utils/leads.js';
 import { sendEmail, emailEnabled } from '../utils/notify.js';

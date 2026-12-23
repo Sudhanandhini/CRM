@@ -100,7 +100,7 @@ function StagesTab({ cfg, setCfg }: { cfg: LeadConfig; setCfg: (c: LeadConfig) =
             <div key={i} className="grid gap-2 rounded-md border border-primary-100 p-3 sm:grid-cols-[1fr_110px_2fr_auto] sm:items-end">
               <Field label="Stage"><Input value={s.name} disabled={SYSTEM_STAGES.includes(s.name)} onChange={(e) => set(i, { name: e.target.value })} /></Field>
               <Field label="Colour"><Select value={s.color || 'grey'} onChange={(e) => set(i, { color: e.target.value })} options={COLORS} /></Field>
-              <Field label="Sub stages (comma separated)"><Input value={s.subStages.join(', ')} onChange={(e) => set(i, { subStages: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></Field>
+              <Field label="Sub stages (comma separated)"><Input value={s.subStages.join(',')} onChange={(e) => set(i, { subStages: e.target.value.split(',') })} /></Field>
               <button disabled={SYSTEM_STAGES.includes(s.name)} onClick={() => setCfg({ ...cfg, stages: cfg.stages.filter((_, j) => j !== i) })}
                 className="mb-2 p-1 text-ink-faint hover:text-red-700 disabled:opacity-30" aria-label={`Remove ${s.name}`}><Trash2 size={15} /></button>
             </div>
@@ -257,28 +257,39 @@ document.getElementById('vq-enquiry').addEventListener('submit', async (e) => {
 }
 
 export default function LeadSettings() {
-  const { config, loading, reload, setData } = useLeadConfig();
+  const { config, loading, error, reload, setData } = useLeadConfig();
   const [cfg, setCfg] = useState<LeadConfig | null>(null);
   const [tab, setTab] = useState('owners');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!loading) setCfg(config); }, [loading, config]);
+  useEffect(() => { if (!loading && !error) setCfg(config); }, [loading, error, config]);
   const dirty = cfg && JSON.stringify(cfg) !== JSON.stringify(config);
   const save = async () => {
+    const { owners, rules, stages, sources, untouchedHours, noActivityDays, emails } = cfg!;
+    if (![untouchedHours, noActivityDays].every(n => Number.isInteger(n) && n > 0)) {
+      setTab('automation');
+      return toast('Enter a positive whole number for hours and days', 'error');
+    }
+    if (rules.some(rule => !rule.value.trim())) {
+      setTab('owners');
+      return toast('Enter a value for each assignment rule', 'error');
+    }
     setBusy(true);
     try {
-      const { owners, rules, stages, sources, untouchedHours, noActivityDays, emails } = cfg!;
       const { data } = await api.put('/leads/config', { owners: owners.map((o) => ({ user: o.user._id, active: o.active })), rules, stages, sources, untouchedHours, noActivityDays, emails });
       setData(data); toast('Lead settings saved');
     } catch (e) { errMsg(e); } finally { setBusy(false); }
   };
   return (
     <>
-      <PageHeader title="Leads" subtitle="Who receives leads, the stages they move through, automatic emails and integrations."
-        actions={tab !== 'integrations' && <Button onClick={save} loading={busy} disabled={!dirty}>Save changes</Button>} />
       <LeadTabs />
-      {!cfg ? <Loading /> : (
+      <PageHeader title="Settings" subtitle="Who receives leads, the stages they move through, automatic emails and integrations."
+        actions={tab !== 'integrations' && <Button onClick={save} loading={busy} disabled={!dirty || loading || !!error}>Save changes</Button>} />
+      {error ? <Card><p className="mb-2 text-sm text-red-800">Could not load settings. {error}</p><Button onClick={reload}>Retry</Button></Card> : !cfg ? <Loading /> : (
         <>
-          <Tabs value={tab} onChange={setTab} tabs={[{ value: 'owners', label: 'Owners and assignment' }, { value: 'stages', label: 'Stages and sources' }, { value: 'automation', label: 'Automation' }, { value: 'integrations', label: 'Integrations' }]} />
+          <Tabs value={tab} onChange={next => {
+            if (next === 'integrations' && dirty) return toast('Save your changes before opening integrations', 'error');
+            setTab(next);
+          }} tabs={[{ value: 'owners', label: 'Owners and assignment' }, { value: 'stages', label: 'Stages and sources' }, { value: 'automation', label: 'Automation' }, { value: 'integrations', label: 'Integrations' }]} />
           {tab === 'owners' && <OwnersTab cfg={cfg} setCfg={setCfg} />}
           {tab === 'stages' && <StagesTab cfg={cfg} setCfg={setCfg} />}
           {tab === 'automation' && <AutomationTab cfg={cfg} setCfg={setCfg} />}

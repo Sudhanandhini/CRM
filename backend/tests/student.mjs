@@ -9,7 +9,9 @@ import { createServer } from 'node:net';
 import { once } from 'node:events';
 import express from 'express';
 import mongoose from 'mongoose';
-import '../src/middleware/auth.ts';
+import { signToken } from '../src/middleware/auth.ts';
+import queries from '../src/routes/queries.ts';
+import User from '../src/models/User.ts';
 import { errorHandler } from '../src/middleware/error.ts';
 import student from '../src/routes/student.ts';
 import publicRoutes from '../src/routes/public.ts';
@@ -30,7 +32,7 @@ test('student passwords use two characters per category and shuffle on every iss
   process.env.JWT_SECRET = randomUUID();
   let previous = '';
   for (let i = 0; i < 1000; i++) {
-    const order = passwordOrder(studentPassword('student@example.com').password);
+    const order = passwordOrder(studentPassword());
     assert.notEqual(order, previous);
     previous = order;
   }
@@ -45,6 +47,7 @@ test('website registration, email-only OTP and payment before submission', async
   const app = express();
   app.use(express.json());
   app.use('/student', student);
+  app.use('/queries', queries);
   app.use('/public', publicRoutes);
   app.use(errorHandler);
   const server = app.listen(0, '127.0.0.1');
@@ -55,11 +58,16 @@ test('website registration, email-only OTP and payment before submission', async
     if (mongoose.connection.name === db) await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
   });
-  await LeadConfig.create({ key: 'main', formFields: [], requiredDocs: [], defaultFee: 500 });
+  await LeadConfig.create({ key: 'main', formFields: [
+    { key: 'school', label: 'School', type: 'text', step: 'Academic', required: false },
+    { key: 'showAddress', label: 'Address needed', type: 'radio', options: ['Yes', 'No'], step: 'Academic' },
+    { key: 'address', label: 'Address', type: 'text', step: 'Academic', showIfKey: 'showAddress', showIfValue: 'Yes' },
+    { key: 'declare', label: 'Declaration', type: 'agree', step: 'Declaration' },
+  ], requiredDocs: [], defaultFee: 500 });
   let session = '';
-  const request = async (route, body, status = 200, key = session) => {
+  const request = async (route, body, status = 200, key = session, method = body === undefined ? 'GET' : 'POST') => {
     const response = await fetch('http://127.0.0.1:' + server.address().port + route, {
-      method: body === undefined ? 'GET' : 'POST', body: JSON.stringify(body),
+      method, body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json', 'x-student-session': key },
     });
     const data = await response.json();
@@ -82,7 +90,7 @@ test('website registration, email-only OTP and payment before submission', async
   const html = await preview('login.html');
   assert.ok(html.includes('href="http://localhost:5173/student"'));
   assert.ok(html.includes('Username</td><td>' + input.email));
-  const password = html.match(/Temporary password<\/td><td><b>([^<]+)/)[1];
+  const password = html.match(/Password<\/td><td><b>([^<]+)/)[1];
   await request('/public/enquiry', input, 201);
   assert.equal(await Student.countDocuments({ phone: input.phone }), 1);
   assert.equal(await Student.countDocuments({ lead: id }), 1);
@@ -112,21 +120,65 @@ test('website registration, email-only OTP and payment before submission', async
   await request('/student/profile', { ...input, level: 'PG' }, 400);
   await request('/student/application', {}, 409);
   await request('/student/profile', { ...input, ...selections, alternate: '+9779800000000' });
-  await request('/student/queries', { body: 'When does the course begin?' }, 201);
+  const query = { body: 'When does the course begin?', group: 'Admission Query', category: 'Course Details', form: 'general' };
+  const captcha = await request('/student/captcha');
+  const answer = [...captcha.svg.matchAll(/>(\w)<\/text>/g)].map(m => m[1]).join('');
+  assert.equal(answer.length, 6);
+  await request('/student/queries', { ...query, captcha: 'wrong1', captchaToken: captcha.token }, 400);
+  await request('/student/queries', { ...query, category: 'Hostel', captcha: answer, captchaToken: captcha.token }, 400);
+  await request('/student/queries', { ...query, captcha: answer.toUpperCase(), captchaToken: captcha.token }, 201);
   const profile = await request('/student/me');
   assert.equal(profile.queries[0].body, 'When does the course begin?');
+  assert.equal(profile.queries[0].meta.category, 'Course Details');
+  const inbox = 'http://127.0.0.1:' + server.address().port + '/queries';
+  assert.equal((await fetch(inbox)).status, 401);
+  const staff = await User.create({ name: 'Test Admin', email: 'admin@example.org', password: randomUUID(), role: 'admin' });
+  const headers = { Authorization: 'Bearer ' + signToken(staff._id) };
+  const list = async (q = '') => {
+    const response = await fetch(inbox + '?q=' + encodeURIComponent(q), { headers });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const results = await list();
+  assert.equal(results.total, 1);
+  const entry = results.items[0];
+  assert.equal(entry._id, profile.queries[0]._id);
+  assert.equal(entry.body, query.body);
+  assert.equal(entry.student._id, id);
+  assert.equal(entry.student.name, input.name);
+  assert.equal(entry.student.email, input.email);
+  assert.equal(entry.student.phone, input.phone);
+  assert.equal(entry.student.extra, undefined);
+  assert.equal((await list(entry.student.leadNo)).total, 1);
+  assert.equal((await list('course details')).total, 1);
+  assert.equal((await list('.*')).total, 0);
+  await User.updateOne({ _id: staff._id }, { role: 'counsellor' });
+  assert.equal((await fetch(inbox, { headers })).status, 403);
+  const communications = await request('/student/communications');
+  assert.ok(communications.some(c => c.subject === 'Verify your email address' && c.body === ''));
+  assert.equal((await request('/student/communications?year=2001')).length, 0);
   assert.equal(profile.profileComplete, true);
   assert.ok(!profile.app);
   assert.ok(!(await Lead.findById(id)).application);
   assert.equal(await LeadActivity.countDocuments({ lead: id, type: 'application' }), 0);
   const edit = await LeadActivity.findOne({ lead: id, 'meta.event': 'studentProfile' });
   assert.ok(edit.meta.changes.some(c => c.key === 'cityFB' && c.to === selections.cityFB));
+  const updated = { ...input, level: undefined, country: 'Nepal', state: 'Bagmati', city: 'Kathmandu', alternate: '+9779800000000' };
+  await request('/student/profile', { ...updated, country: 'Invalid' }, 400);
+  for (const course of ['MBA', 'BBA', 'MCA', 'BCA']) {
+    await request('/student/profile', { ...updated, course });
+    const current = await request('/student/me');
+    assert.equal(current.country, 'Nepal');
+    assert.equal(current.course, course);
+    assert.equal((await Lead.findById(id)).level, ['MBA', 'MCA'].includes(course) ? 'PG' : 'UG');
+  }
   const { token } = await request('/student/application', {});
   assert.equal((await request('/student/application', {})).token, token);
   assert.equal(await LeadActivity.countDocuments({ lead: id, type: 'application' }), 1);
   assert.equal(profile.alternate, '+9779800000000');
   const { application } = await request('/public/apply/' + token);
   const saved = await Lead.findById(id);
+  assert.equal(application.answers.country, 'Nepal');
   for (const [key, value] of Object.entries(selections)) {
     assert.equal(profile[key], value);
     assert.equal(saved.extra[key], value);
@@ -136,13 +188,46 @@ test('website registration, email-only OTP and payment before submission', async
   const url = '/public/apply/' + token;
   await request(url, undefined, 403, '');
   await request(url + '/pay/verify', { test: true }, 400);
-  const draft = (await request(url + '/submit', {})).application;
+  const update = (answers, status = 200) => request(url, { answers }, status, session, 'PUT');
+  const submit = (consent, status = 400) => request(url + '/submit', { consent }, status);
+  assert.match((await submit(true)).message, /School/);
+  assert.match((await request(url + '/documents', {}, 400)).message, /School/);
+  await update({ school: '  ', showAddress: 'Yes' });
+  const progress = (await request('/student/me')).app;
+  assert.deepEqual(progress.progress[0], { name: 'Academic', filled: 2, total: 4 });
+  assert.equal(progress.answers, undefined);
+  assert.match((await submit(true)).message, /School.*Address/);
+  await update({ school: 'Test School', showAddress: 'No', declare: 'false' });
+  assert.match((await submit(true)).message, /Declaration/);
+  await update({ declare: true });
+  await LeadConfig.updateOne({ key: 'main' }, { $push: { formFields: {
+    key: 'signature', label: 'Signature', type: 'file', step: 'Upload', required: false,
+  } } });
+  assert.match((await submit(true)).message, /Signature/);
+  await LeadConfig.updateOne({ key: 'main' }, { $pull: { formFields: { key: 'signature' } } });
+  for (const consent of [undefined, false, 'true']) assert.match((await submit(consent)).message, /locked/);
+  const draft = (await submit(true, 200)).application;
+  const pending = (await request('/student/me')).app;
+  assert.equal(pending.awaitingPayment, true);
+  assert.equal(pending.payment.status, 'pending');
+  assert.deepEqual(pending.progress, draft.progress);
+  assert.deepEqual(pending.progress[0], { name: 'Academic', filled: 3, total: 3 });
+  assert.ok(draft.submissionConsentAt);
+  await update({ school: 'Changed' }, 400);
+  await request(url + '/documents', {}, 400);
+  await request(url + '/documents/0', undefined, 400, session, 'DELETE');
+  await submit(true);
   assert.equal(draft.awaitingPayment, true);
   assert.equal(draft.status, 'draft');
   assert.equal((await request(url + '/pay', {})).gateway, 'test');
   const final = (await request(url + '/pay/verify', { test: true })).application;
   assert.equal(final.status, 'submitted');
+  await update({ school: 'Changed' }, 400);
+  assert.equal((await request(url)).application.answers.school, 'Test School');
   assert.equal(final.payment.status, 'paid');
+  const paid = (await request('/student/me')).app;
+  assert.equal(paid.payment.status, 'paid');
+  assert.ok(paid.payment.paidAt && paid.payment.receiptNo && paid.submittedAt);
   await request(url + '/pay/verify', { test: true });
   const events = await LeadActivity.find({ lead: id }).sort({ createdAt: 1, _id: 1 }).lean();
   assert.deepEqual(events.slice(-2).map(e => e.type), ['payment', 'application']);
@@ -150,12 +235,8 @@ test('website registration, email-only OTP and payment before submission', async
   assert.ok(!JSON.stringify(events).includes(password));
   await request('/student/logout', {});
   await request(url, undefined, 403);
-  await Student.updateOne({ lead: id }, { temporaryUntil: new Date(0) });
-  await request('/student/login', { email: input.email, password }, 403);
-  await request('/student/resend', { email: input.email });
-  const replacement = (await preview('login.html')).match(/Temporary password<\/td><td><b>([^<]+)/)[1];
-  assert.notEqual(passwordOrder(replacement), passwordOrder(password));
-  session = (await request('/student/login', { email: input.email, password: replacement })).session;
+  await request('/student/login', { email: input.email, password: 'invalid' }, 403);
+  session = (await request('/student/login', { email: input.email, password })).session;
   await request(url);
 
   // Local SMTP sink exercises the actual mail transport without contacting a provider.
@@ -194,7 +275,7 @@ test('website registration, email-only OTP and payment before submission', async
   assert.ok(mail.includes('To: another.student@example.com'));
   assert.ok(mail.includes('Username: another.student@example.com'));
   assert.ok(mail.includes('href="http://localhost:5173/student"'));
-  const temporary = mail.match(/Temporary password: (\S+)/)[1];
+  const temporary = mail.match(/Password: (\S+)/)[1];
   passwordOrder(temporary);
   await request('/student/login', { email: next.email, password: temporary });
   assert.equal(await LeadActivity.countDocuments({ lead: mailed.id, type: 'email', 'meta.status': 'sent' }), 1);

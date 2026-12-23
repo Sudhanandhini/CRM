@@ -1,11 +1,11 @@
 import StageDrawer from './StageDrawer';
-import { communicationSummary, isSent } from './communicationSummary';
+import { communicationSummary } from './communicationSummary';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Phone, MessageCircle, Mail, MessageSquare, Link2, CalendarClock, CalendarPlus, StickyNote, Shuffle, PencilLine, Upload, Send, Trash2, FilePlus2,
-  FileText, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, User, History, PhoneCall, FolderOpen, MoreHorizontal, Gauge, Copy, SlidersHorizontal, ArrowRightLeft, Info,
+  FileText, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, User, History, PhoneCall, FolderOpen, MoreHorizontal, Check, Copy, ArrowRightLeft,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import api, { fileUrl } from '../../api';
@@ -15,20 +15,18 @@ import {
 } from '../../components/ui';
 import { useLeadConfig, useIsManager, CALL_OUTCOMES, waLink } from './shared';
 import { MultiFilter, DateFilter, Menu, MenuItem } from './filterControls';
-import { TimelineList, ACTION_GROUPS, COMM_TYPES, filterActs, leadScore, ScorePanel } from './leadTimeline';
-import { PrefsModal, loadPrefs, savePrefs, ACTION_LABELS, TAB_LABELS, type Prefs } from './leadPrefs';
+import { TimelineList, ACTION_GROUPS, COMM_TYPES, filterActs } from './leadTimeline';
+import { loadPrefs, ACTION_LABELS, TAB_LABELS } from './leadPrefs';
 
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const inHours = (h: number) => localInput(new Date(Date.now() + h * 3600000));
-const ageDays = (d?: string) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 864e5)) : 0);
 /** Lead ids of the last Lead Manager page, for the previous / next arrows. */
 export const NAV_KEY = 'vq_lead_nav';
 
-/** Collapsible box of the left column ("Assignment Details", "Important Dates"…). */
-function Side({ title, children, defaultOpen = true }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
+function AssignmentDetails({ title, children, defaultOpen = true }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <section className="rounded-lg bg-white shadow-panel">
+    <section className="min-w-0 self-center">
       <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center justify-between px-4 py-3 text-left" aria-expanded={open}>
         <span className="text-[15px] font-medium text-ink">{title}</span>{open ? <ChevronUp size={16} className="text-ink-soft" /> : <ChevronDown size={16} className="text-ink-soft" />}
       </button>
@@ -37,16 +35,8 @@ function Side({ title, children, defaultOpen = true }: { title: string; children
   );
 }
 const Item = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="mb-2.5 last:mb-0"><p className="text-[12px] text-ink-soft">{label}</p><div className="text-[14px] text-ink">{children}</div></div>
+  <div className="flex items-baseline justify-between gap-3 border-t border-slate-100 py-1.5 last:pb-0"><p className="shrink-0 text-xs text-ink-soft">{label}</p><div className="text-right text-sm font-medium text-ink [overflow-wrap:anywhere]">{children}</div></div>
 );
-function StatGroup({ title, rows }: { title: string; rows: [string, number][] }) {
-  return (
-    <div className="relative mt-4 rounded-md border border-primary-100 px-3 pb-2 pt-4">
-      <span className="absolute -top-2.5 left-3 rounded-full bg-primary-50 px-2 text-[12px] text-ink-soft">{title}</span>
-      {rows.map(([k, v]) => <div key={k} className="flex justify-between py-1 text-[13px]"><span className="text-ink-soft">{k}</span><span className="font-medium">{v}</span></div>)}
-    </div>
-  );
-}
 const accents = ['border-b-emerald-500', 'border-b-purple-500', 'border-b-amber-500', 'border-b-red-500', 'border-b-emerald-500'];
 function SummaryRow({ title, metrics }: { title: string; metrics: [string, number | string | null][] }) {
   return <section className="mb-8" aria-label={title}>
@@ -147,6 +137,8 @@ export default function LeadDetails() {
   const { config } = useLeadConfig();
   const { data, loading, error, reload } = useFetch<any>(`/leads/${id}`);
   const [tab, setTab] = useState('timeline');
+  const [remark, setRemark] = useState('');
+  useEffect(() => { setRemark(''); }, [id]);
   useEffect(() => {
     const refresh = () => { if (!document.hidden && tab === 'timeline') reload(); };
     document.addEventListener('visibilitychange', refresh);
@@ -163,10 +155,8 @@ export default function LeadDetails() {
   const [msg, setMsg] = useState<any>({ subject: '', body: '' });
   const [doneOf, setDoneOf] = useState<any>(null);
   const { user } = useAuth();
-  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs(user._id));
-  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [prefs] = useState(() => loadPrefs(user._id));
   const [reassignOpen, setReassignOpen] = useState(false);
-  const [scoreOpen, setScoreOpen] = useState(false);
 
   const lead = data?.lead;
   useEffect(() => {
@@ -186,12 +176,11 @@ export default function LeadDetails() {
   const all: any[] = data.activities || [];
   const app = data.application;
   const history = data.history ?? all;
+  const remarks = history.filter(a => a.type === 'remark' || (a.type === 'stage' && a.body?.trim()));
+  const showLeadRemark = lead.remark?.trim() && !remarks.some(a => a.type === 'stage' && a.body === lead.remark);
   const notes = history.filter(a => a.type === 'note' || (a.type === 'stage' && a.body?.trim()));
-  const openFollowUps = all.filter((a) => a.type === 'followup' && !a.doneAt).sort((a, b) => +new Date(a.dueAt) - +new Date(b.dueAt));
-  const count = (type: string, pred: (a: any) => boolean = () => true) => all.filter((a) => a.type === type && pred(a)).length;
+  const openFollowUps = all.filter((a) => a.type === 'followup' && !a.doneAt);
   const messages = data.communications ?? all.filter(a => COMM_TYPES.includes(a.type));
-  const sentCount = (type: string) => messages.filter(a => a.type === type && isSent(a)).length;
-  const score = leadScore(all);
 
   // Previous / next lead from the last Lead Manager list
   let ids: string[] = [];
@@ -204,16 +193,12 @@ export default function LeadDetails() {
   const portal = data.portal;
   const verified = !!portal?.emailVerified;
   const check = (value: unknown) => portal && <span className={value ? 'text-emerald-600' : 'text-red-600'} title={value ? 'Verified' : 'Unverified'}>{value ? '\u2713' : '\u00d7'}</span>;
-  const steps: [string, boolean][] = portal ? [
-    ['Unverified', true], ['Verified', verified], ['Application Started', !!app],
-    ['Payment Approved', app?.payment?.status === 'paid' || lead.payment === 'paid'],
-    ['Application Submitted', !!app?.submittedAt],
-  ] : [
-    ['Registered', true],
-    ['Contacted', !!lead.firstContactAt],
+  const steps: [string, boolean][] = [
+    [portal ? 'Unverified' : 'Registered', true],
+    [portal ? 'Verified' : 'Contacted', portal ? verified : !!lead.firstContactAt],
     ['Application Started', !!app],
-    ['Application Submitted', !!app && appStatus !== 'draft'],
-    ['Payment Approved', app?.payment?.status === 'paid' || lead.payment === 'paid'],
+    ['Admission Submitted', !!app && (app.awaitingPayment || !!app.submittedAt || appStatus !== 'draft')],
+    ['Payment Filled', app?.payment?.status === 'paid' || lead.payment === 'paid'],
   ];
 
   const saveCall = async () => {
@@ -248,10 +233,10 @@ export default function LeadDetails() {
   const saveEdit = (e) => { e.preventDefault(); run('edit', () => api.put(`/leads/${id}`, edit), 'Details saved').then((ok) => ok && setEdit(null)); };
   const openEdit = () => setEdit(Object.fromEntries(['name', 'phone', 'email', 'country', 'state', 'city', 'level', 'course', 'source', 'campaign'].map((k) => [k, lead[k] || ''])));
 
-  const actBtn = 'inline-flex h-9 w-10 items-center justify-center rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100';
-  const TAB_ICONS = { details: User, timeline: History, calendar: CalendarClock, notes: StickyNote, comm: Mail, docs: FolderOpen, calls: PhoneCall };
+  const actBtn = 'inline-flex h-9 w-9 items-center justify-center rounded-lg bg-primary-50 text-primary-600 transition-colors hover:bg-primary hover:text-white';
+  const TAB_ICONS = { details: User, timeline: History, calendar: CalendarClock, notes: StickyNote, comm: Mail, docs: FolderOpen, calls: PhoneCall, remarks: MessageSquare };
   const TABS: [string, string, any][] = prefs.tabs.map((k) => [k, k === 'calendar' && openFollowUps.length ? `${TAB_LABELS[k]} (${openFollowUps.length})` : TAB_LABELS[k], TAB_ICONS[k]]);
-  // Every action of the page, in one place: the side panel and the top bar show them in the user's order.
+  // Quick actions retain the user’s saved order.
   const ACTIONS: Record<string, { icon: any; run: () => void; show: boolean }> = {
     stage: { icon: ArrowRightLeft, run: () => setStageOpen(true), show: true },
     event: { icon: CalendarPlus, run: () => setTab('calendar'), show: true },
@@ -267,131 +252,92 @@ export default function LeadDetails() {
   };
   const label = (k: string) => (k === 'applink' ? (lead.application ? 'Resend apply link' : 'Send apply link') : ACTION_LABELS[k]);
   const sideActs = prefs.side.filter((k) => ACTIONS[k]?.show);
-  const headActs = prefs.head.filter((k) => ACTIONS[k]?.show);
   const timeline = filterActs(all, actFilter, range.from, range.to);
   const comm = filterActs(messages, '', commRange.from, commRange.to);
   const info = (label: string, value: any) => (value ? <div className="py-1.5"><p className="text-[12px] text-ink-soft">{label}</p><div className="[overflow-wrap:anywhere] text-[14px]">{value}</div></div> : null);
-  const h2 = 'font-sans text-[18px] font-medium text-ink';
+  const h2 = 'font-sans text-lg font-semibold text-primary';
 
   return (
     <>
       {/* Title bar */}
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="font-sans text-[22px] font-medium text-ink">Lead Details</h1>
-        <div className="flex gap-1">
-          <button type="button" disabled={pos <= 0} onClick={() => go(-1)} className="rounded-md border border-primary-100 bg-white p-1.5 disabled:opacity-40" aria-label="Previous lead" title="Previous lead"><ChevronLeft size={16} /></button>
-          <button type="button" disabled={pos < 0 || pos >= ids.length - 1} onClick={() => go(1)} className="rounded-md border border-primary-100 bg-white p-1.5 disabled:opacity-40" aria-label="Next lead" title="Next lead"><ChevronRight size={16} /></button>
-        </div>
-        <button type="button" onClick={() => setPrefsOpen(true)} className="relative rounded-md bg-blue-50 p-2 text-blue-600 ring-1 ring-blue-200 hover:bg-blue-100" aria-label="Customize preference" title="Customize tabs, actions and cards">
-          <SlidersHorizontal size={16} /><span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-blue-600 ring-2 ring-white" />
-        </button>
-        <Link to="/leads" className="text-sm text-blue-600 hover:underline">Back to Lead Manager</Link>
-        <div className="ml-auto flex flex-wrap gap-2">
-          {headActs.map((k) => { const A = ACTIONS[k]; return <Button key={k} variant="secondary" onClick={A.run} loading={k === 'applink' && busy === 'app'}><A.icon size={15} />{label(k)}</Button>; })}
+        <h1 className="font-sans text-2xl font-semibold tracking-tight text-primary">Lead Details</h1>
+        <div className="ml-auto flex items-center gap-1 rounded-xl bg-white p-1 shadow-panel">
+          <button type="button" disabled={pos <= 0} onClick={() => go(-1)} className="rounded-lg p-1.5 text-primary enabled:hover:bg-primary-50 disabled:opacity-30" aria-label="Previous lead" title="Previous lead"><ChevronLeft size={16} /></button>
+          {pos >= 0 && <span className="px-2 text-xs font-medium tabular-nums text-ink-soft">{pos + 1} of {ids.length}</span>}
+          <button type="button" disabled={pos < 0 || pos >= ids.length - 1} onClick={() => go(1)} className="rounded-lg p-1.5 text-primary enabled:hover:bg-primary-50 disabled:opacity-30" aria-label="Next lead" title="Next lead"><ChevronRight size={16} /></button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[310px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)]">
-        {/* ---------- left column ---------- */}
-        <aside className="space-y-3">
-          {prefs.cards.map((k) => <div key={k}>{({
-            profile: (
-          <section className="rounded-lg bg-white p-4 shadow-panel">
-            <div className="flex gap-3">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[16px] font-semibold text-blue-700">{lead.name.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase()}</span>
-              <div className="min-w-0 text-[13px] leading-snug">
-                <p className="truncate text-[16px] font-semibold uppercase text-ink">{lead.name}</p>
-                <p className="text-ink-soft">Lead Stage: <button type="button" onClick={() => setStageOpen(true)} className="text-blue-600 hover:underline">{lead.stage} <PencilLine size={12} className="inline" /></button></p>
-                {lead.subStage && lead.subStage !== 'NA' && <p className="text-ink-soft">Lead Sub Stage: <span className="text-ink">{lead.subStage}</span></p>}
-                <p className="text-ink-soft">Application Stage: <span className="text-blue-600">{app ? ({ draft: 'Started', submitted: 'Submitted', correction: 'Correction asked', approved: 'Approved', rejected: 'Rejected' }[appStatus] || appStatus) : 'Not started'}</span></p>
-              </div>
+      <div className="space-y-4">
+        <section aria-label="Lead summary" className="grid min-w-0 rounded-2xl bg-white shadow-panel md:grid-cols-2 xl:grid-cols-[1fr_minmax(282px,1.2fr)_1fr_1.2fr] xl:divide-x xl:divide-slate-100">
+          <div className="relative flex items-center gap-3 overflow-hidden rounded-t-2xl md:rounded-tr-none xl:rounded-l-2xl bg-gradient-to-br from-primary to-primary-500 px-4 py-5 text-white">
+            <span aria-hidden className="absolute -right-16 -top-16 h-40 w-40 rounded-full border-[18px] border-white/5 ring-[18px] ring-white/5" />
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-sand-100 text-lg font-semibold text-primary ring-4 ring-white/10">
+              {lead.name.split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase()}
+            </span>
+            <div className="relative min-w-0">
+              <h2 className="font-sans text-lg font-semibold leading-tight text-white [overflow-wrap:anywhere]">{lead.name}</h2>
+              {lead.leadNo && <p className="mt-1 text-xs font-medium tracking-wide text-sand-100">
+                <span className="sr-only">Lead number </span>{lead.leadNo}
+              </p>}
+              <button type="button" onClick={() => setStageOpen(true)} title="Change lead stage" className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-xs font-medium hover:bg-white/25">
+                {lead.stage} <PencilLine size={12} />
+              </button>
             </div>
-            <div className="mt-3 space-y-1 text-[14px]">
-              {lead.email && <p className="flex items-center gap-2 break-all"><Mail size={14} className="shrink-0 text-ink-soft" />{lead.email}{check(portal?.emailVerified)}</p>}
-              {lead.phone && <p className="flex items-center gap-2"><MessageCircle size={14} className="shrink-0 text-emerald-600" /><a href={`tel:${lead.phone}`} className="hover:underline">{lead.phone}</a>
-                <button type="button" onClick={() => navigator.clipboard?.writeText(lead.phone).then(() => toast('Mobile number copied'))} className="text-ink-faint hover:text-ink" aria-label="Copy mobile"><Copy size={13} /></button></p>}
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
+          </div>
+          <div className="min-w-0 self-center space-y-2 px-4 py-4 text-sm">
+            {lead.email && <p className="flex items-center gap-2 break-all"><Mail size={14} className="shrink-0 text-ink-soft" />{lead.email}{check(portal?.emailVerified)}</p>}
+            {lead.phone && <p className="flex items-center gap-2"><Phone size={14} className="shrink-0 text-ink-soft" /><a href={`tel:${lead.phone}`} className="hover:underline">{lead.phone}</a>
+              <button type="button" onClick={() => navigator.clipboard?.writeText(lead.phone).then(() => toast('Mobile number copied'))} className="text-ink-faint hover:text-ink" aria-label="Copy mobile"><Copy size={13} /></button></p>}
+            <div className="flex flex-wrap gap-1.5 pt-1">
               {sideActs.slice(0, 5).map((k) => { const A = ACTIONS[k]; return <button key={k} type="button" className={actBtn} onClick={A.run} title={label(k)} aria-label={label(k)}><A.icon size={16} /></button>; })}
               {sideActs.length > 5 && (
-                <Menu button={(t) => <button type="button" onClick={t} className={`${actBtn} !bg-white ring-1 ring-primary-100`} title="More" aria-label="More actions"><MoreHorizontal size={16} /></button>}>
+                <Menu align="right" button={(t) => <button type="button" onClick={t} className={`${actBtn} ring-1 ring-primary-100`} title="More" aria-label="More actions"><MoreHorizontal size={16} /></button>}>
                   {(close) => sideActs.slice(5).map((k) => { const A = ACTIONS[k]; return <MenuItem key={k} onClick={() => { close(); A.run(); }}><A.icon size={14} />{label(k)}</MenuItem>; })}
                 </Menu>
               )}
             </div>
-          </section>
-            ),
-            score: (
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-lg bg-white p-3 text-center shadow-panel">
-              <Gauge size={20} className="mx-auto text-blue-600" />
-              <p className="mt-1 text-[12px] text-ink-soft">Lead Strength</p>
-              <p className="text-[13px] font-medium">{score >= 30 ? 'Strong' : score >= 12 ? 'Medium' : 'Weak'}</p>
-            </div>
-            <div className="relative">
-              <button type="button" onClick={() => setScoreOpen(!scoreOpen)} aria-expanded={scoreOpen} title="See how the score is made up"
-                className="relative h-full w-full overflow-hidden rounded-lg bg-white p-3 text-center shadow-panel hover:ring-1 hover:ring-blue-200">
-                <p className="text-[24px] font-medium leading-tight text-ink">{score}</p>
-                <p className="flex items-center justify-center gap-1 text-[12px] text-ink-soft"><Info size={12} />Lead Score</p>
-                <span className="absolute bottom-0 right-0 h-7 w-7 bg-blue-200 [clip-path:polygon(100%_0,100%_100%,0_100%)]" aria-hidden />
-                <ChevronRight size={12} className="absolute bottom-0.5 right-0.5 text-white" aria-hidden />
-              </button>
-              {scoreOpen && <>
-                <div className="fixed inset-0 z-40" onClick={() => setScoreOpen(false)} aria-hidden />
-                <div className="absolute left-0 top-full z-50 mt-2 xl:-left-[50%]"><ScorePanel acts={all} /></div>
-              </>}
-            </div>
           </div>
-            ),
-            assignment: (
-          <Side title="Assignment Details" defaultOpen={!prefs.collapsed.includes('assignment')}>
+          <div className="min-w-0 self-center px-4 pb-4 md:pt-4">
+            <h2 className="pb-3 font-sans text-[15px] font-medium text-ink">Lead Status</h2>
+            {lead.subStage && lead.subStage !== 'NA' && <Item label="Sub-stage">{lead.subStage}</Item>}
+            <Item label="Application">{app ? ({ draft: 'Started', submitted: 'Submitted', correction: 'Correction asked', approved: 'Approved', rejected: 'Rejected' }[appStatus] || appStatus) : 'Not started'}</Item>
+          </div>
+          <AssignmentDetails title="Assignment Details" defaultOpen={!prefs.collapsed.includes('assignment')}>
             <Item label="Assigned Owner">{lead.owner?.name || <span className="text-ink-faint">Not assigned</span>}</Item>
             <Item label="Lead Source">{lead.source}</Item>
-            {lead.campaign && <Item label="Campaign"><span className="break-all">{lead.campaign}</span></Item>}
-          </Side>
-            ),
-            dates: (
-          <Side title="Important Dates" defaultOpen={!prefs.collapsed.includes('dates')}>
-            <Item label="Upcoming Followup">{openFollowUps[0] ? <span className={new Date(openFollowUps[0].dueAt) < new Date() ? 'text-red-700' : ''}>{fmtDateTime(openFollowUps[0].dueAt)}</span> : 'NA'}</Item>
-            <Item label="Last Active">{lead.lastActivityAt ? fmtDateTime(lead.lastActivityAt) : 'NA'}</Item>
-            <Item label="First Contact">{lead.firstContactAt ? fmtDateTime(lead.firstContactAt) : <span className="text-red-700">Not contacted yet</span>}</Item>
-            <Item label="Lead Added On">{fmtDateTime(lead.createdAt)} <span className="ml-1 rounded bg-blue-100 px-1.5 text-[11px] text-blue-700">{ageDays(lead.createdAt)}d</span></Item>
-          </Side>
-            ),
-            engagement: (
-          <Side title="Engagement Stats" defaultOpen={!prefs.collapsed.includes('engagement')}>
-            <StatGroup title="Communication Status" rows={[['Email Sent', sentCount('email')], ['SMS Sent', sentCount('sms')], ['WhatsApp Sent', sentCount('whatsapp')]]} />
-            <StatGroup title="Telephony Status" rows={[['Inbound Call', count('call', (a) => a.meta?.direction === 'incoming')], ['Outbound Call', count('call', (a) => a.meta?.direction !== 'incoming')], ['Connected', count('call', (a) => a.meta?.outcome === 'Connected')]]} />
-          </Side>
-            ),
-          } as Record<string, ReactNode>)[k]}</div>)}
-        </aside>
+            {lead.campaign && <Item label="Campaign"><span className="break-words">{lead.campaign}</span></Item>}
+          </AssignmentDetails>
+        </section>
 
-        {/* ---------- right column ---------- */}
-        <div className="min-w-0 space-y-3">
-          <div className="flex gap-1 overflow-x-auto rounded-lg bg-white p-2 shadow-panel">
+        <div className="min-w-0 space-y-4">
+          <ol aria-label="Admission progress" className="flex overflow-x-auto rounded-2xl bg-white px-2 py-5 shadow-panel">
             {steps.map(([label, done], i) => (
-              <div key={label} className={`flex min-w-[150px] flex-1 items-center justify-center px-4 py-2 text-[14px] ${done ? 'bg-emerald-50 text-emerald-700' : 'bg-canvas text-ink-soft'} ${i === 0 ? 'rounded-l-full' : ''} ${i === steps.length - 1 ? 'rounded-r-full' : ''}`}
-                style={i < steps.length - 1 ? { clipPath: 'polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%)' } : undefined}>
-                {label}
-              </div>
+              <li key={label} className="relative flex min-w-[96px] flex-1 flex-col items-center gap-2 px-1 text-center text-xs font-medium sm:text-[13px]">
+                {i > 0 && <span aria-hidden className={`absolute right-1/2 top-3.5 h-0.5 w-full ${done && steps[i - 1][1] ? 'bg-teal-500' : 'bg-slate-200'}`} />}
+                <span aria-hidden className={`relative z-[1] grid h-7 w-7 place-items-center rounded-full text-xs ring-4 ring-white ${done ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                  {done ? <Check size={15} strokeWidth={3} /> : i + 1}
+                </span>
+                <span className={done ? 'text-teal-800' : 'text-ink-soft'}>{label}<span className="sr-only">{done ? ' completed' : ' pending'}</span></span>
+              </li>
             ))}
-          </div>
+          </ol>
 
-          <div className="rounded-lg bg-white shadow-panel">
-            <nav className="flex overflow-x-auto border-b border-primary-50 px-3" role="tablist">
+          <div className="rounded-2xl bg-white shadow-panel">
+            <nav className="flex flex-wrap gap-1 border-b border-slate-100 p-2" role="tablist" aria-label="Lead sections">
               {TABS.map(([v, label, Icon]) => (
                 <button key={v} type="button" role="tab" aria-selected={tab === v} onClick={() => setTab(v)}
-                  className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-[14.5px] ${tab === v ? 'border-blue-600 font-medium text-blue-700' : 'border-transparent text-ink-soft hover:text-ink'}`}>
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${tab === v ? 'bg-primary text-white' : 'text-ink-soft hover:bg-primary-50 hover:text-primary'}`}>
                   <Icon size={15} />{label}
                 </button>
               ))}
             </nav>
 
-            <div className="p-5">
+            <div className="p-4 sm:p-5">
               {tab === 'timeline' && <>
                 <div className="mb-5 flex flex-wrap items-center gap-3">
-                  <h2 className={h2}>Timeline</h2>
+                  <h2 className={h2}>Timeline <span className="ml-1 rounded-full bg-primary-50 px-2 py-0.5 align-middle text-xs text-primary-500">{timeline.length}</span></h2>
                   <div className="ml-auto flex flex-wrap gap-3 pt-2">
                     <MultiFilter label="Select Action" value={actFilter} options={ACTION_GROUPS.map((g) => ({ value: g.value, label: g.label }))} onChange={setActFilter} />
                     <DateFilter label="Select Date" from={range.from} to={range.to} range={range.range} onChange={setRange} />
@@ -425,16 +371,41 @@ export default function LeadDetails() {
               {tab === 'calendar' && <>
                 <h2 className={`${h2} mb-4`}>Follow-ups</h2>
                 <div className="mb-5 space-y-4 rounded-md border border-primary-100 p-4">
-                  <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     <Field label="When"><Input type="datetime-local" value={form.dueAt} onChange={set('dueAt')} /></Field>
                     <Field label="Type"><Select value={form.fuTitle} onChange={set('fuTitle')} options={['Call back', 'Send course details', 'Campus visit', 'Collect documents', 'Payment reminder', 'Meeting']} /></Field>
-                    <div className="flex items-end gap-1">{[['2h', 2], ['Tomorrow', 24], ['3 days', 72]].map(([l, h]) => <Button key={l} size="sm" variant="ghost" onClick={() => setForm({ ...form, dueAt: inHours(Number(h)) })}>{l}</Button>)}</div>
-                    <Field label="Notes" className="sm:col-span-3"><Input value={form.fuBody} onChange={set('fuBody')} /></Field>
+                    <div className="flex flex-wrap items-end gap-1 sm:col-span-2 lg:col-span-1">{[['2h', 2], ['Tomorrow', 24], ['3 days', 72]].map(([l, h]) => <Button key={l} size="sm" variant="ghost" onClick={() => setForm({ ...form, dueAt: inHours(Number(h)) })}>{l}</Button>)}</div>
+                    <Field label="Notes" className="col-span-full"><Input value={form.fuBody} onChange={set('fuBody')} /></Field>
                   </div>
                   <Button onClick={saveFollowUp} loading={busy === 'fu'}>Schedule follow-up</Button>
                   <p className="text-xs text-ink-faint">The owner gets a reminder 15 minutes before it is due.</p>
                 </div>
                 <TimelineList acts={all.filter((a) => a.type === 'followup')} lead={lead} onDone={(x) => setDoneOf({ ...x, outcome: '' })} empty="No follow-ups scheduled" />
+              </>}
+
+              {tab === 'remarks' && <>
+                <h2 className={`${h2} mb-4`}>Remarks</h2>
+                <form className="mb-5 space-y-2" onSubmit={async e => {
+                  e.preventDefault();
+                  if (!remark.trim() || busy || lead._id !== id) return;
+                  const saved = await run('remark', () => api.post(`/leads/${id}/activities`, {
+                    type: 'remark', body: remark.trim(),
+                  }), 'Remark saved');
+                  if (saved) setRemark('');
+                }}>
+                  <Textarea aria-label="New remark" placeholder="Write a remark about this lead" rows={3}
+                    maxLength={1024} required value={remark} disabled={busy === 'remark'}
+                    onChange={e => setRemark(e.target.value)} />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-ink-soft">{remark.length}/1024</span>
+                    <Button type="submit" loading={busy === 'remark'} disabled={!!busy || !remark.trim() || lead._id !== id}>Save remark</Button>
+                  </div>
+                </form>
+                {showLeadRemark && <div className="mb-4 rounded-lg border border-primary-100 p-3 text-sm">
+                  <p className="mb-1 font-medium">Lead remark</p>
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{lead.remark}</p>
+                </div>}
+                {(remarks.length > 0 || !showLeadRemark) && <TimelineList acts={remarks} lead={lead} empty="No remarks yet" />}
               </>}
 
               {tab === 'notes' && <>
@@ -483,8 +454,6 @@ export default function LeadDetails() {
         </div>
       </div>
 
-      <PrefsModal open={prefsOpen} prefs={prefs} canReassign={manager} onClose={() => setPrefsOpen(false)}
-        onSave={(p) => { setPrefs(p); savePrefs(user._id, p); if (!p.tabs.includes(tab)) setTab(p.tabs[0]); setPrefsOpen(false); toast('Preferences saved'); }} />
 
       <Modal open={reassignOpen} onClose={() => setReassignOpen(false)} title="Re-assign lead"
         footer={<Button variant="secondary" onClick={() => setReassignOpen(false)}>Close</Button>}>

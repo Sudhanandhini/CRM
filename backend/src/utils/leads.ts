@@ -5,6 +5,15 @@ import LeadConfig from '../models/LeadConfig.js';
 import User from '../models/User.js';
 import { notifyUsers, sendEmail } from './notify.js';
 
+// Activities and payments do not inherit Lead's soft-delete or owner filters.
+export function activeLeadLookup(filter: AnyDoc = {}) {
+  return [
+    { $lookup: { from: Lead.collection.name, localField: 'lead', foreignField: '_id', as: 'matchedLead',
+      pipeline: [{ $match: { deletedAt: null, ...filter } }, { $project: { owner: 1 } }] } },
+    { $unwind: '$matchedLead' },
+  ];
+}
+
 const INSTITUTION = () => process.env.INSTITUTION_NAME || 'Vidyqora';
 /** Public address of the web app, used in emailed links (apply link, lead link). */
 export const appUrl = () => (process.env.APP_URL || process.env.CLIENT_URL?.split(',')[0] || '').replace(/\/$/, '');

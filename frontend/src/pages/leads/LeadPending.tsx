@@ -14,7 +14,7 @@ const ago = (d: string) => {
 export default function LeadPending() {
   const manager = useIsManager();
   const { config } = useLeadConfig();
-  const { data, loading, reload } = useFetch<any>('/leads/pending');
+  const { data, loading, error, reload } = useFetch<any>('/leads/pending');
   const [section, setSection] = useState('overdue');
   const [doneOf, setDoneOf] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -27,8 +27,8 @@ export default function LeadPending() {
   };
 
   const leadCell = (l: any) => (l ? (
-    <><Link to={`/leads/${l._id}`} className="font-medium text-primary-500 hover:underline">{l.name}</Link>
-      <p className="text-xs text-ink-faint">{[l.phone, l.course, l.source].filter(Boolean).join(' · ')}</p></>) : <span className="text-ink-faint">Lead removed</span>);
+    <><Link to={`/leads/${l._id}`} target="_blank" rel="noopener" className="font-medium text-primary-500 hover:underline">{l.name}</Link>
+      <p className="text-xs text-ink-faint">{[l.leadNo, l.phone, l.course, l.source].filter(Boolean).join(' · ')}</p></>) : <span className="text-ink-faint">Lead removed</span>);
   const call = (l: any) => l?.phone && <a href={`tel:${l.phone}`} className="inline-flex rounded p-1.5 text-primary hover:bg-primary-50" aria-label={`Call ${l.name}`}><Phone size={15} /></a>;
   const owner = (_?: unknown) => (manager ? [{ label: 'Owner', render: (r) => (r.lead || r).owner?.name || 'Not assigned' }] : []);
 
@@ -50,19 +50,21 @@ export default function LeadPending() {
 
   return (
     <>
-      <PageHeader title="Leads" subtitle={manager ? 'What needs attention across the team right now.' : 'What needs your attention right now.'} />
-      <LeadTabs right={<Button variant="ghost" size="sm" onClick={reload}>Refresh</Button>} />
-      {loading && !data ? <Loading /> : (
+      <LeadTabs />
+      <PageHeader title="Pending activity" subtitle={manager ? 'What needs attention across the team right now.' : 'What needs your attention right now.'}
+        actions={<Button variant="secondary" size="sm" loading={loading} onClick={reload}>Refresh</Button>} />
+      {error ? <Empty title="Could not load pending activity" hint={error} /> : !data ? <Loading /> : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             {Object.entries(SECTIONS!).map(([k, s]: [string, any]) => (
-              <button key={k} onClick={() => setSection(k)} className={`text-left ${section === k ? 'ring-2 ring-sand-400' : ''} rounded-sm`}>
+              <button key={k} aria-pressed={section === k} onClick={() => setSection(k)} className={`text-left ${section === k ? 'ring-2 ring-sand-400' : ''} rounded-sm`}>
                 <Stat label={s.label} value={s.n} note={s.note} tone={s.warn && s.n ? 'warn' : ''} />
               </button>
             ))}
           </div>
-          <div className={`mt-6 grid gap-6 ${manager && data.byOwner.length ? 'xl:grid-cols-[1fr_300px]' : ''}`}>
+          <div className={`mt-6 grid gap-6 ${manager && data.byOwner.length ? 'xl:grid-cols-[minmax(0,1fr)_300px]' : ''}`}>
             <Card title={SECTIONS![section].label} pad={false}>
+              {SECTIONS![section].n > SECTIONS![section].rows.length && <p className="px-4 py-2 text-xs text-ink-soft">Showing the first {SECTIONS![section].rows.length} of {SECTIONS![section].n}</p>}
               {!SECTIONS![section].rows.length ? <Empty title="All clear" hint="Nothing waiting in this list." /> : <Table rows={SECTIONS![section].rows} columns={SECTIONS![section].cols} />}
             </Card>
             {manager && data.byOwner.length > 0 && (

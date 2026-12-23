@@ -1,3 +1,4 @@
+import { applicationProgress } from '../utils/applicationProgress.js';
 import type { AnyDoc } from '../types.js';
 import { Router } from 'express';
 import crypto from 'crypto';
@@ -161,11 +162,27 @@ r.post('/apply', ah(async (req, res) => {
   res.status(201).json({ token });
 }));
 
-const view = async (app: AnyDoc) => ({ portal: !!await Student.exists({ lead: app.lead }), application: (({ token, lead, reviewedBy, ...o }) => o)(app.toObject()), form: await formConfig() });
-const editable = (app: AnyDoc) => { if (app.awaitingPayment || !['draft', 'correction'].includes(app.status)) throw new HttpError(400, 'This application has been submitted and can no longer be changed'); };
+const view = async (app: AnyDoc) => {
+  const portal = !!await Student.exists({ lead: app.lead });
+  const form = await formConfig();
+  const { token, lead, reviewedBy, ...application } = app.toObject();
+  if (portal) application.progress = applicationProgress(app, form.fields, form.requiredDocs).sections;
+  return { portal, application, form };
+};
+const editable = (app: AnyDoc) => {
+  if (app.awaitingPayment || !['draft', 'correction'].includes(app.status)) throw new HttpError(400, 'This application has been submitted and can no longer be changed');
+  // Recheck the lock at write time in case another tab submitted during this request.
+  app.$where = { status: app.status, awaitingPayment: { $ne: true } };
+};
+
+function checkApplication(app: AnyDoc, cfg: AnyDoc, portal: boolean, beforeUpload = false) {
+  const { missing } = applicationProgress(app, cfg.formFields, cfg.requiredDocs, portal, beforeUpload);
+  if (missing.length) throw new HttpError(400, `Please complete: ${missing.join(', ')}`);
+}
 
 r.use('/apply/:token', ah(async (req, res, next) => {
   const app = await byToken(req.params.token);
+  res.locals.application = app;
   const student = await Student.findOne({ lead: app.lead });
   if (student) {
     res.locals.portal = true;
@@ -192,15 +209,19 @@ r.put('/apply/:token', ah(async (req, res) => {
   res.json(await view(app));
 }));
 
-r.post('/apply/:token/documents', upload.array('files', MAX_FILES), ah(async (req, res) => {
-  const app = await byToken(req.params.token);
+r.post('/apply/:token/documents', ah(async (req, res, next) => {
+  const app = res.locals.application;
   editable(app);
+  res.locals.config = await LeadConfig.getMain();
+  if (res.locals.portal) checkApplication(app, res.locals.config, true, true);
+  next();
+}), upload.array('files', MAX_FILES), ah(async (req, res) => {
+  const { application: app, config: cfg } = res.locals;
   const files = (req.files as Express.Multer.File[]) || [];
   if (!files.length) throw new HttpError(400, 'Choose a file to upload');
   const labels = ([] as string[]).concat(req.body.labels || []);
   const added = toFiles(files).map((f, i) => ({ ...f, label: labels[i] || req.body.label || 'Document' }));
   // File fields can limit the file types and size (e.g. photo: jpg/png up to 1 MB).
-  const cfg = await LeadConfig.getMain();
   const problem = added.map((f) => {
     const fld = cfg.formFields.find((x) => x.type === 'file' && x.label === f.label);
     if (!fld) return '';
@@ -236,19 +257,9 @@ r.post('/apply/:token/submit', ah(async (req, res) => {
   const app = await byToken(req.params.token);
   editable(app);
   const cfg = await LeadConfig.getMain();
-  const missing: string[] = [];
-  if (!app.course) missing.push('Course');
-  // Reserved keys: phone and email live on the application itself.
-  const val = (k: string) => (k === 'phone' ? app.phone : k === 'email' ? app.email : app.answers?.[k]);
-  for (const f of cfg.formFields) {
-    if (!f.required) continue;
-    if (f.showIfKey && String(val(f.showIfKey) ?? '') !== (f.showIfValue ?? '')) continue; // hidden, e.g. permanent address same as correspondence
-    if (f.type === 'file') { if (!app.documents.some((x) => x.label === f.label)) missing.push(`${f.label} (document)`); continue; }
-    const v = val(f.key);
-    if (v == null || String(v).trim() === '' || v === false) missing.push(f.label);
-  }
-  for (const d of cfg.requiredDocs) if (!app.documents.some((x) => x.label === d)) missing.push(`${d} (document)`);
-  if (missing.length) throw new HttpError(400, `Please complete: ${missing.join(', ')}`);
+  checkApplication(app, cfg, res.locals.portal);
+  if (req.body?.consent !== true) throw new HttpError(400, 'Confirm that you have reviewed the application and understand it will be locked.');
+  app.submissionConsentAt = new Date();
 
   const wasCorrection = app.status === 'correction';
   if (!app.applicationNo) app.applicationNo = await nextApplicationNo();

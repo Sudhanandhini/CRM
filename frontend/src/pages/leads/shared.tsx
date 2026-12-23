@@ -1,7 +1,8 @@
 import { NavLink } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { useFetch, Badge, type Tone } from '../../components/ui';
+import { useFetch, Badge, toast, type Tone } from '../../components/ui';
+import { Copy } from 'lucide-react';
 
 export interface LeadStage { name: string; color?: string; subStages: string[] }
 export interface FormField {
@@ -58,16 +59,27 @@ export const waLink = (phone?: string, text = '') => {
 };
 
 /** Sub-navigation shared by the lead pages. */
+export function LeadNumber({ value }: { value: string }) {
+  if (!value) return null;
+  return <button type="button" title="Copy lead number" aria-label={`Copy ${value}`}
+    className="inline-flex items-center gap-1.5 rounded-md bg-primary-50 px-2 py-1 text-xs font-semibold tabular-nums text-primary hover:bg-primary-100"
+    onClick={async e => {
+      e.stopPropagation();
+      try { await navigator.clipboard.writeText(value); toast('Lead number copied'); }
+      catch { toast('Unable to copy lead number'); }
+    }}>{value}<Copy size={12}/></button>;
+}
+
 export function LeadTabs({ right }: { right?: ReactNode }) {
   const manager = useIsManager();
-  const tabs: [string, string][] = [['/leads', 'Lead Manager'], ['/leads/pending', 'Pending activity'], ['/leads/analytics', 'Analytics']];
+  const tabs: [string, string][] = [['/leads', 'Lead Manager'], ['/leads/duplicates', 'Duplicates'], ['/leads/pending', 'Pending activity'], ['/leads/analytics', 'Analytics']];
   if (manager) tabs.push(['/leads/settings', 'Settings']);
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-primary-100">
-      <nav className="-mb-px flex gap-1 overflow-x-auto">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <nav aria-label="Lead sections" className="flex max-w-full flex-wrap gap-1 rounded-xl bg-white p-1 ring-1 ring-primary-100">
         {tabs.map(([to, label]) => (
           <NavLink key={to} to={to} end
-            className={({ isActive }) => `whitespace-nowrap border-b-2 px-3 py-2 text-[14px] font-medium ${isActive ? 'border-sand-400 text-primary' : 'border-transparent text-ink-soft hover:text-primary'}`}>
+            className={({ isActive }) => `whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${isActive ? 'bg-primary text-white' : 'text-ink-soft hover:bg-primary-50'}`}>
             {label}
           </NavLink>
         ))}

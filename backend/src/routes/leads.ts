@@ -9,10 +9,10 @@ import Application from '../models/Application.js';
 import User from '../models/User.js';
 import { ah, allow, HttpError } from '../middleware/auth.js';
 import { upload } from '../middleware/upload.js';
-import { trashRoutes } from '../utils/softDelete.js';
+import { trashRoutes } from '../utils/trashRoutes.js';
 import { sendEmail, sendSms, emailEnabled } from '../utils/notify.js';
 import { sendExcel, fmtDate } from '../utils/excel.js';
-import { captureLead, assignLead, nextOwner, tellOwner, logActivity, pickLead, mapPayload, fieldFor, istDay, newApiKey, hashKey, appUrl } from '../utils/leads.js';
+import { activeLeadLookup, captureLead, assignLead, nextOwner, tellOwner, logActivity, pickLead, mapPayload, fieldFor, istDay, newApiKey, hashKey, appUrl } from '../utils/leads.js';
 import Student from '../models/Student.js';
 import { matches } from '../utils/student.js';
 import { openApplicationFor } from '../utils/applications.js';
@@ -48,7 +48,7 @@ function filterFrom(req): AnyDoc {
   const f: AnyDoc = { ...scope(req) };
   if (q.q) {
     const rx = new RegExp(esc(String(q.q).trim()), 'i');
-    f.$or = [{ name: rx }, { email: rx }, { phone: rx }, { city: rx }, { remark: rx }];
+    f.$or = [{ leadNo: rx }, { name: rx }, { email: rx }, { phone: rx }, { city: rx }, { remark: rx }];
   }
   for (const k of ['stage', 'subStage', 'source', 'medium', 'campaign', 'level', 'course', 'country', 'state', 'city', 'payment']) {
     if (q[k]) { const v = list(q[k]); f[k] = v.length > 1 ? { $in: v } : v[0]; }
@@ -67,13 +67,13 @@ function filterFrom(req): AnyDoc {
   return f;
 }
 
-const SORTS = ['createdAt', 'name', 'email', 'source', 'stage', 'subStage', 'country', 'state', 'city', 'level', 'course', 'campaign', 'nextFollowUp', 'lastActivityAt', 'updatedAt'];
+const SORTS = ['createdAt', 'leadNo', 'name', 'email', 'source', 'stage', 'subStage', 'country', 'state', 'city', 'level', 'course', 'campaign', 'nextFollowUp', 'lastActivityAt', 'updatedAt'];
 
 /* ---------------- settings ---------------- */
 
 const publicConfig = (cfg: AnyDoc) => {
   const o = cfg.toObject ? cfg.toObject() : cfg;
-  return { ...o, apiKeys: (o.apiKeys || []).map(({ hash, ...k }) => k), emailEnabled: emailEnabled(), appUrl: appUrl(), formTemplate: DEFAULT_FORM_FIELDS };
+  return { ...o, owners: o.owners.filter(owner => owner.user), apiKeys: (o.apiKeys || []).map(({ hash, ...k }) => k), emailEnabled: emailEnabled(), appUrl: appUrl(), formTemplate: DEFAULT_FORM_FIELDS };
 };
 
 r.get('/config', allow('admin', 'manager', 'counsellor', 'accounts'), ah(async (_req, res) => {
@@ -84,11 +84,22 @@ r.get('/config', allow('admin', 'manager', 'counsellor', 'accounts'), ah(async (
 const CONFIG_KEYS = ['owners', 'rules', 'stages', 'sources', 'untouchedHours', 'noActivityDays', 'emails', 'formTitle', 'formIntro', 'formOpen', 'formFields', 'requiredDocs', 'programs', 'defaultFee'];
 r.put('/config', allow('admin', 'manager'), ah(async (req, res) => {
   const cfg = await LeadConfig.getMain();
+  for (const key of ['untouchedHours', 'noActivityDays']) {
+    const value = req.body[key];
+    if (value !== undefined && (!Number.isInteger(value) || value < 1)) throw new HttpError(400, 'Enter a positive whole number for each activity threshold');
+  }
   for (const k of CONFIG_KEYS) if (req.body[k] !== undefined) cfg[k] = req.body[k];
   if (req.body.owners) cfg.owners = req.body.owners.map((o) => ({ user: o.user?._id || o.user, active: o.active !== false })).filter((o) => o.user);
   if (req.body.rules) cfg.rules = req.body.rules.map((x) => ({ ...x, owners: (x.owners || []).map((o) => o?._id || o) })).filter((x) => x.field && x.value);
   if (req.body.stages) {
-    const names = cfg.stages.map((s) => s.name);
+    const names = cfg.stages.map(s => (s.name || '').trim());
+    if (names.includes('') || new Set(names.map(n => n.toLowerCase())).size !== names.length) {
+      throw new HttpError(400, 'Give every stage a distinct name');
+    }
+    cfg.stages.forEach((stage, i) => {
+      stage.name = names[i];
+      stage.subStages = [...new Set(stage.subStages.map(x => x.trim()).filter(Boolean))];
+    });
     for (const must of ['Untouched', 'Submitted', 'Closed']) if (!names.includes(must)) throw new HttpError(400, `The ${must} stage is needed by the system and cannot be removed`);
   }
   if (req.body.formFields) {
@@ -176,7 +187,55 @@ r.get('/', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
   res.json({ items, total, page, limit, syncedAt: new Date() });
 }));
 
+r.get('/duplicates', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
+  const access = scope(req);
+  const page = Math.max(1, Math.min(1000000, Math.floor(Number(req.query.page) || 1)));
+  const limit = 20;
+  const kind = String(req.query.kind || '');
+  const q = String(req.query.q || '').trim().slice(0, 120);
+  const search = new RegExp(esc(q), 'i');
+  // Scope before grouping. A search hit keeps the entire visible group for comparison.
+  const [result] = await Lead.aggregate([
+    { $match: access },
+    { $project: {
+      keys: [
+        { kind: 'mobile', value: '$phoneKey' },
+        { kind: 'email', value: '$email' },
+        { kind: 'repeat', value: { $cond: [{ $gt: ['$enquiries', 1] }, '$leadNo', null] } },
+      ],
+      latest: { $ifNull: ['$lastEnquiryAt', '$createdAt'] },
+      hit: q ? { $or: ['name', 'leadNo', 'phone', 'phoneKey', 'email'].map(field =>
+        ({ $regexMatch: { input: { $ifNull: ['$' + field, ''] }, regex: search } })) } : { $literal: true },
+    } },
+    { $unwind: '$keys' },
+    { $match: { 'keys.value': { $gt: '' } } },
+    { $group: { _id: '$keys', ids: { $push: '$_id' }, latest: { $max: '$latest' }, hit: { $max: '$hit' } } },
+    { $match: { hit: true, $or: [{ 'ids.1': { $exists: true } }, { '_id.kind': 'repeat' }] } },
+    { $facet: {
+      counts: [{ $group: { _id: '$_id.kind', total: { $sum: 1 } } }],
+      groups: [
+        { $match: ['mobile', 'email', 'repeat'].includes(kind) ? { '_id.kind': kind } : {} },
+        { $sort: { latest: -1, _id: 1 } }, { $skip: (page - 1) * limit }, { $limit: limit },
+      ],
+    } },
+  ]).allowDiskUse(true);
+  const rows = await Lead.find({ ...access, _id: { $in: result.groups.flatMap(g => g.ids) } })
+    .select('leadNo name phone email source course stage owner enquiries lastEnquiryAt createdAt')
+    .populate('owner', 'name').lean<AnyDoc[]>();
+  const byId = new Map(rows.map(row => [String(row._id), row]));
+  const groups = await Promise.all(result.groups.map(async ({ _id, ids }) => {
+    const leads = ids.map(id => byId.get(String(id))).filter(Boolean);
+    const history = _id.kind === 'repeat' && leads.length
+      ? await LeadActivity.find({ lead: leads[0]._id, type: 'reenquiry' })
+        .select('title body createdAt').sort({ createdAt: -1 }).limit(3).lean()
+      : [];
+    return { ..._id, leads, history };
+  }));
+  res.json({ counts: Object.fromEntries(result.counts.map(c => [c._id, c.total])), groups, limit });
+}));
+
 const EXPORT_COLUMNS = [
+  { header: 'Lead Number', key: 'leadNo', width: 16 },
   { header: 'Registered Name', key: 'name', width: 24 }, { header: 'Email', key: 'email', width: 28 }, { header: 'Mobile', key: 'phone', width: 16 },
   { header: 'Registration Date', key: 'created', width: 20 }, { header: 'Publisher', key: 'source', width: 14 }, { header: 'Lead Owner', key: 'owner', width: 20 },
   { header: 'Country', key: 'country', width: 12 }, { header: 'State', key: 'state', width: 14 }, { header: 'City', key: 'city', width: 14 },
@@ -202,15 +261,27 @@ r.get('/pending', allow('admin', 'manager', 'counsellor'), ah(async (req, res) =
   const today = istDay();
   const untouchedBefore = new Date(now.getTime() - (cfg.untouchedHours || 2) * 3600000);
   const idleBefore = new Date(now.getTime() - (cfg.noActivityDays || 5) * 864e5);
-  const leadSel = 'name phone email source course stage subStage owner createdAt lastActivityAt nextFollowUp payment';
-  const leadIds = isManager(req) ? null : await Lead.find(s).distinct('_id');
-  const fu = (extra) => ({ type: 'followup', doneAt: null, ...(leadIds && { lead: { $in: leadIds } }), ...extra });
+  const leadSel = 'leadNo name phone email source course stage subStage owner createdAt lastActivityAt nextFollowUp payment';
+  const idleFilter = { ...s, stage: { $nin: ['Closed', 'Submitted', 'Untouched'] },
+    $or: [{ lastActivityAt: { $lt: idleBefore } }, { lastActivityAt: null, createdAt: { $lt: idleBefore } }] };
+  const followUps = async (dueAt: AnyDoc) => {
+    const [result] = await LeadActivity.aggregate([
+      { $match: { type: 'followup', doneAt: null, dueAt } },
+      ...activeLeadLookup(s),
+      { $facet: {
+        rows: [{ $sort: { dueAt: 1, _id: 1 } }, { $limit: 100 }, { $project: { matchedLead: 0 } }],
+        owners: [{ $group: { _id: '$matchedLead.owner', n: { $sum: 1 } } }],
+      } },
+    ]);
+    await LeadActivity.populate(result.rows, { path: 'lead', select: leadSel, match: s, populate: { path: 'owner', select: 'name' } });
+    return { rows: result.rows.filter(row => row.lead), owners: result.owners, total: result.owners.reduce((sum, row) => sum + row.n, 0) };
+  };
 
   const [untouched, dueToday, overdue, idle, paymentPending] = await Promise.all([
     Lead.find({ ...s, stage: 'Untouched', firstContactAt: null }).sort({ createdAt: 1 }).limit(100).populate('owner', 'name').select(leadSel).lean(),
-    LeadActivity.find(fu({ dueAt: { $gte: today.start, $lte: today.end } })).sort({ dueAt: 1 }).limit(100).populate({ path: 'lead', select: leadSel, populate: { path: 'owner', select: 'name' } }).lean(),
-    LeadActivity.find(fu({ dueAt: { $lt: now } })).sort({ dueAt: 1 }).limit(100).populate({ path: 'lead', select: leadSel, populate: { path: 'owner', select: 'name' } }).lean(),
-    Lead.find({ ...s, stage: { $nin: ['Closed', 'Submitted', 'Untouched'] }, $or: [{ lastActivityAt: { $lt: idleBefore } }, { lastActivityAt: null, createdAt: { $lt: idleBefore } }] })
+    followUps({ $gte: today.start, $lte: today.end }),
+    followUps({ $lt: now }),
+    Lead.find(idleFilter)
       .sort({ lastActivityAt: 1 }).limit(100).populate('owner', 'name').select(leadSel).lean(),
     Lead.find({ ...s, payment: 'pending' }).sort({ updatedAt: -1 }).limit(100).populate('owner', 'name').select(leadSel).lean(),
   ]);
@@ -218,9 +289,9 @@ r.get('/pending', allow('admin', 'manager', 'counsellor'), ah(async (req, res) =
   const counts = {
     untouched: await count({ ...s, stage: 'Untouched', firstContactAt: null }),
     untouchedLate: await count({ ...s, stage: 'Untouched', firstContactAt: null, createdAt: { $lt: untouchedBefore } }),
-    dueToday: await LeadActivity.countDocuments(fu({ dueAt: { $gte: today.start, $lte: today.end } })),
-    overdue: await LeadActivity.countDocuments(fu({ dueAt: { $lt: now } })),
-    idle: idle.length,
+    dueToday: dueToday.total,
+    overdue: overdue.total,
+    idle: await count(idleFilter),
     paymentPending: await count({ ...s, payment: 'pending' }),
   };
 
@@ -229,17 +300,14 @@ r.get('/pending', allow('admin', 'manager', 'counsellor'), ah(async (req, res) =
   if (isManager(req)) {
     const u = await Lead.aggregate([{ $match: { stage: 'Untouched', firstContactAt: null } }, { $group: { _id: '$owner', n: { $sum: 1 } } }]);
     // Overdue follow-ups per owner of the lead (the owner may have changed since it was scheduled)
-    const late = await LeadActivity.find({ type: 'followup', doneAt: null, dueAt: { $lt: now } }).select('lead').limit(5000).lean();
-    const ownerOf = new Map((await Lead.find({ _id: { $in: late.map((f) => f.lead) } }).select('owner').lean()).map((l) => [String(l._id), String(l.owner)]));
-    const tally = new Map<string, number>();
-    late.forEach((f) => { const k = ownerOf.get(String(f.lead)); if (k) tally.set(k, (tally.get(k) || 0) + 1); });
-    const o = [...tally].map(([id, n]) => ({ _id: id, n }));
+    const o = overdue.owners;
     const ids = [...new Set([...u, ...o].map((x) => String(x._id)).filter((x) => x !== 'null'))];
-    const users = await User.find({ _id: { $in: ids } }).select('name').lean();
+    const users = await User.find({ _id: { $in: ids } }).select('name').lean<AnyDoc[]>();
+    if (u.some(x => !x._id) || o.some(x => !x._id)) users.push({ _id: null, name: 'Not assigned' });
     byOwner = users.map((x) => ({ _id: x._id, name: x.name, untouched: u.find((y) => String(y._id) === String(x._id))?.n || 0, overdue: o.find((y) => String(y._id) === String(x._id))?.n || 0 }))
       .sort((a, b) => b.untouched + b.overdue - (a.untouched + a.overdue));
   }
-  res.json({ counts, untouched, dueToday, overdue, idle, paymentPending, byOwner, untouchedHours: cfg.untouchedHours, noActivityDays: cfg.noActivityDays });
+  res.json({ counts, untouched, dueToday: dueToday.rows, overdue: overdue.rows, idle, paymentPending, byOwner, untouchedHours: cfg.untouchedHours, noActivityDays: cfg.noActivityDays });
 }));
 
 /* ---------------- analytics (dashboard) ---------------- */
@@ -247,8 +315,10 @@ r.get('/pending', allow('admin', 'manager', 'counsellor'), ah(async (req, res) =
 r.get('/analytics', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
   const to = req.query.to ? istDay(new Date(String(req.query.to))).end : new Date();
   const from = req.query.from ? istDay(new Date(String(req.query.from))).start : istDay(new Date(Date.now() - 29 * 864e5)).start;
-  const m: AnyDoc = { ...scope(req), createdAt: { $gte: from, $lte: to } };
-  if (req.query.source) m.source = req.query.source;
+  if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from > to) throw new HttpError(400, 'Choose a valid date range');
+  const leadFilter = { ...scope(req), ...(req.query.source && { source: String(req.query.source) }) };
+  const m: AnyDoc = { ...leadFilter, createdAt: { $gte: from, $lte: to } };
+
   const applied = { $cond: [{ $ifNull: ['$application', false] }, 1, 0] };
   const paid = { $cond: [{ $eq: ['$payment', 'paid'] }, 1, 0] };
   const contacted = { $cond: [{ $ifNull: ['$firstContactAt', false] }, 1, 0] };
@@ -270,20 +340,20 @@ r.get('/analytics', allow('admin', 'manager', 'counsellor'), ah(async (req, res)
   if (owners.length) {
     const users = await User.find({ _id: { $in: owners.map((o) => o._id).filter(Boolean) } }).select('name').lean();
     const acts = await LeadActivity.aggregate([{ $match: { createdAt: { $gte: from, $lte: to }, type: { $in: ['call', 'followup'] } } },
+      ...activeLeadLookup(leadFilter),
       { $group: { _id: { user: '$user', type: '$type', done: { $cond: [{ $ifNull: ['$doneAt', false] }, 1, 0] } }, n: { $sum: 1 } } }]);
     const act = (u, type, done?) => acts.filter((a) => String(a._id.user) === String(u) && a._id.type === type && (done === undefined || a._id.done === done)).reduce((s, a) => s + a.n, 0);
     ownerRows = owners.map((o) => ({
       _id: o._id, name: users.find((u) => String(u._id) === String(o._id))?.name || 'Not assigned',
       assigned: o.assigned, contacted: o.contacted, applied: o.applied, paid: o.paid,
-      avgResponseMins: o.avgResponse ? Math.round(o.avgResponse / 60000) : null,
+      avgResponseMins: o.avgResponse != null ? Math.round(o.avgResponse / 60000) : null,
       calls: o._id ? act(o._id, 'call') : 0, followUpsDone: o._id ? act(o._id, 'followup', 1) : 0,
       conversion: o.assigned ? Math.round((o.applied / o.assigned) * 100) : 0,
     })).sort((a, b) => b.assigned - a.assigned);
   }
 
   const appMatch: AnyDoc = { 'payment.status': 'paid', 'payment.paidAt': { $gte: from, $lte: to } };
-  if (!isManager(req)) appMatch.lead = { $in: await Lead.find(scope(req)).distinct('_id') };
-  const [rev] = await Application.aggregate([{ $match: appMatch }, { $group: { _id: null, amount: { $sum: '$fee' }, n: { $sum: 1 } } }]);
+  const [rev] = await Application.aggregate([{ $match: appMatch }, ...activeLeadLookup(leadFilter), { $group: { _id: null, amount: { $sum: '$fee' }, n: { $sum: 1 } } }]);
 
   res.json({
     from, to,
@@ -415,7 +485,7 @@ r.get('/:id', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
   if (!lead) throw new HttpError(404, 'Lead not found or not assigned to you');
   const [activities, application] = await Promise.all([
     LeadActivity.find({ lead: lead._id }).sort({ createdAt: -1 }).limit(500).populate('user', 'name').lean(),
-    lead.application ? Application.findById(lead.application).select('applicationNo status fee payment submittedAt course level documents createdAt').lean() : null,
+    lead.application ? Application.findById(lead.application).select('applicationNo status awaitingPayment fee payment submittedAt course level documents createdAt').lean() : null,
   ]);
   const student = await Student.findOne({ lead: lead._id });
   const portal = student && matches(student, lead) ? { emailVerified: student.emailVerified } : null;
@@ -425,7 +495,7 @@ r.get('/:id', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
         .sort({ createdAt: -1, _id: -1 }).populate('user', 'name').lean()
     : undefined;
   const history = activities.length === 500
-    ? await LeadActivity.find({ lead: lead._id, type: { $in: ['stage', 'note'] } }).sort({ createdAt: -1, _id: -1 }).populate('user', 'name').lean()
+    ? await LeadActivity.find({ lead: lead._id, type: { $in: ['stage', 'note', 'remark'] } }).sort({ createdAt: -1, _id: -1 }).populate('user', 'name').lean()
     : undefined;
   res.json({ lead, activities, application, portal, communications, history });
 }));
@@ -489,7 +559,11 @@ r.post('/:id/activities', allow('admin', 'manager', 'counsellor'), ah(async (req
   const lead = await leadFor(req, req.params.id);
   const { type, body } = req.body;
   let a;
-  if (type === 'note') {
+  if (type === 'remark') {
+    const remark = typeof body === 'string' ? body.trim() : '';
+    if (!remark || remark.length > 1024) throw new HttpError(400, 'Enter a remark of up to 1024 characters');
+    a = await logActivity(lead, 'remark', 'Remark added', { user: req.user._id, body: remark });
+  } else if (type === 'note') {
     if (!String(body || '').trim()) throw new HttpError(400, 'Write a note');
     a = await logActivity(lead, 'note', 'Note added', { user: req.user._id, body });
   } else if (type === 'call') {

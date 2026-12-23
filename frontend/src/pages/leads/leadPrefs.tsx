@@ -13,22 +13,22 @@ export const LOCKED_TAB = 'details';
 export const LOCKED_CARD = 'profile';
 
 export const TAB_LABELS: Record<string, string> = {
-  details: 'Lead Details', timeline: 'Timeline', calendar: 'Follow-ups', notes: 'Notes', comm: 'Communication Logs', docs: 'Documents', calls: 'Call Logs',
+  details: 'Lead Details', timeline: 'Timeline', calendar: 'Follow-ups', notes: 'Notes', comm: 'Communication Logs', docs: 'Documents', calls: 'Call Logs', remarks: 'Remarks',
 };
 export const ACTION_LABELS: Record<string, string> = {
   stage: 'Change Stage', event: 'Add Event', note: 'View Notes', email: 'Communicate (Email)', call: 'Call', whatsapp: 'WhatsApp', sms: 'SMS',
   logcall: 'Log a Call', reassign: 'Re-assign Lead', applink: 'Send Apply / Payment Link', edit: 'Edit Details',
 };
 export const CARD_LABELS: Record<string, string> = {
-  profile: 'Applicant Info', score: 'Lead Strength/Score', assignment: 'Assignment Details', dates: 'Important Dates', engagement: 'Engagement Stats',
+  profile: 'Applicant Info', assignment: 'Assignment Details',
 };
-const COLLAPSIBLE = ['assignment', 'dates', 'engagement'];
+const COLLAPSIBLE = ['assignment'];
 
 export const DEFAULT_PREFS: Prefs = {
-  tabs: ['details', 'timeline', 'calendar', 'notes', 'comm', 'docs', 'calls'],
+  tabs: ['details', 'timeline', 'calendar', 'notes', 'comm', 'docs', 'calls', 'remarks'],
   side: ['reassign', 'event', 'note', 'email', 'call', 'stage', 'whatsapp', 'sms', 'logcall', 'applink', 'edit'],
   head: ['event', 'applink'],
-  cards: ['profile', 'score', 'assignment', 'dates', 'engagement'],
+  cards: ['profile', 'assignment'],
   collapsed: [],
 };
 

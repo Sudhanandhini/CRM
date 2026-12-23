@@ -5,11 +5,15 @@ import axios from 'axios';
 import DeveloperCredit from '../components/DeveloperCredit';
 import ProfileSelect from '../components/ProfileSelect';
 import locations from '../data/studentLocations.json';
+import { MyCommunications, MyQueries, StudentDashboard } from './StudentTabs';
+import Apply from './Apply';
 
 // The institute's programme website supplies the India and Nepal city lists.
 const citiesByState: Record<string, string[]> = locations.india;
+const countries = ['India', 'Nepal'];
 const states = Object.keys(citiesByState);
-const courses = { UG: ['BBA', 'BCA'], PG: ['MBA', 'MCA'] };
+const provinces = ['Bagmati', 'Gandaki', 'Karnali', 'Koshi', 'Lumbini', 'Madhesh', 'Sudurpashchim'];
+const programs = ['MBA', 'BBA', 'MCA', 'BCA'];
 const qualifications = ['Appearing in Class 12', 'Completed Class 12', 'Appearing in Graduation', 'Completed Graduation', 'Working Professional', 'Diploma', 'Postgraduate', 'Other'];
 const canonical = (value: string, list: string[]) => list.find(item => item.toLowerCase() === value?.trim().toLowerCase()) || '';
 
@@ -44,7 +48,6 @@ export default function StudentPortal() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [question, setQuestion] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [password, setPassword] = useState('');
@@ -52,7 +55,7 @@ export default function StudentPortal() {
   const logout = () => {
     sessionStorage.removeItem('studentSession');
     setProfile(null); setForm({}); setPassword(''); setEmail(''); setNotice('');
-    setQuestion(''); setCode(''); setSent(false); nav('/student', { replace: true });
+    setCode(''); setSent(false); nav('/student', { replace: true });
   };
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setError(''); setNotice('');
@@ -65,11 +68,12 @@ export default function StudentPortal() {
     const { data } = await client.get('/me');
     setProfile(data);
     if (initial) {
-      const { name, course, city, alternate, qualification, programFB, qualificationFB, countryFB, cityFB } = data;
-      const level = courses.UG.includes(course) ? 'UG' : courses.PG.includes(course) ? 'PG' : '';
-      const state = canonical(data.state, states) || (data.app ? data.state : '');
-      setForm({ name, course, level, state, alternate: alternate?.replace(/^\+977/, '') || '', alternateCode: alternate?.startsWith('+977') ? '+977' : '+91', qualification, programFB, qualificationFB, countryFB, cityFB,
-        city: canonical(city, citiesByState[state] || []) || city });
+      const { name, city, alternate, qualification } = data;
+      const country = canonical(data.country, countries) || data.country || 'India';
+      const state = canonical(data.state, country === 'Nepal' ? provinces : states) || data.state;
+      const course = canonical(data.course, programs) || (data.app ? data.course : '');
+      setForm({ name, country, course, state, alternate: alternate?.replace(/^\+977/, '') || '', alternateCode: alternate?.startsWith('+977') ? '+977' : '+91', qualification,
+        city: canonical(city, country === 'Nepal' ? locations.nepal : citiesByState[state] || []) || city });
     }
     return data;
   };
@@ -98,13 +102,10 @@ export default function StudentPortal() {
     </section>
   </main>;
   const ready = profile.emailVerified;
-  const start = () => run(async () => {
-    const { data } = await client.post('/application', {});
-    nav('/apply/' + data.token);
-  });
+  const start = () => setTab('All Application Forms');
   const saveProfile = () => run(async () => {
-    if (!profile.app && (!form.state || !form.city || !form.level || !form.course || !form.qualification)) {
-      setError('Select your state, city, program, course and academic qualification.'); return;
+    if (!profile.app && (!form.country || !form.state || !form.city || !form.course || !form.qualification)) {
+      setError('Select your country, state or province, city, program and academic qualification.'); return;
     }
     await client.post('/profile', { ...form, alternate: form.alternate && form.alternateCode === '+977' ? '+977' + form.alternate : form.alternate });
     await load(true);
@@ -121,11 +122,11 @@ export default function StudentPortal() {
   const dropdown = (key: string, label: string, options: string[], required = false, dependsOn?: string, allowCustom = false) =>
     <ProfileSelect key={key} label={label} required={required} options={options} value={form[key] || ''}
       disabled={!!app || !!(dependsOn && !form[dependsOn])} allowCustom={allowCustom}
-      placeholder={dependsOn && !form[dependsOn] ? 'Select ' + (dependsOn === 'level' ? 'program' : 'state') + ' first' : undefined}
+      placeholder={dependsOn && !form[dependsOn] ? 'Select ' + (form.country === 'Nepal' ? 'province' : 'state') + ' first' : undefined}
       onChange={value => {
         if (value === form[key]) return;
-        const reset = { state: 'city', level: 'course' }[key];
-        setForm({ ...form, [key]: value, ...(reset ? { [reset]: '' } : {}) });
+        const reset: Record<string, string> = key === 'country' ? { state: '', city: '' } : key === 'state' ? { city: '' } : {};
+        setForm({ ...form, [key]: value, ...reset });
       }}/>;
   const emailField = <div className="space-y-2">
     <div className="text-sm font-medium">Email address</div>
@@ -165,13 +166,7 @@ export default function StudentPortal() {
         </div></header>
       {alert}
       {!ready && <div className="mb-5 flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><ShieldCheck size={19}/>Verify your email in My Profile to start your application.</div>}
-      {tab === 'Dashboard' ? <section className="rounded-lg border border-primary-100 bg-white p-5 shadow-sm">
-        <h2 className="mb-3 text-xl font-semibold text-primary">Dashboard</h2>
-        <p className="mb-4 text-sm leading-relaxed">Welcome, {profile.name}! {app
-          ? `Your ${profile.course} application is ${app.awaitingPayment ? 'awaiting payment' : app.status === 'draft' ? 'in progress' : app.status === 'correction' ? 'ready for corrections' : app.status}.`
-          : 'Your journey to Mithila Institute of Management starts here.'}</p>
-        {applicationButton}
-      </section> : tab === 'My Profile' ? <>
+      {tab === 'Dashboard' ? <StudentDashboard profile={profile} action={applicationButton} navigate={setTab}/> : tab === 'My Profile' ? <>
         <form className="grid items-start gap-6 rounded-xl border border-primary-100 bg-white p-6 shadow-sm md:grid-cols-2" onSubmit={e => {e.preventDefault();if (app) start(); else saveProfile();}}>
           {field('name','Full name')}{emailField}
           <label className="grid gap-2 text-sm font-medium">Mobile number<input className={input} readOnly value={'+91 ' + profile.phone}/></label>
@@ -184,39 +179,24 @@ export default function StudentPortal() {
               <input id="alternate-number" type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" disabled={!!app} className={input + ' min-w-0 rounded-l-none'} value={form.alternate || ''} onChange={e => setForm({...form, alternate:e.target.value})}/>
             </div>
           </div>
-          {dropdown('state', 'State', states, true)}
-          {dropdown('city', 'City', citiesByState[form.state] || [], true, 'state', true)}
-          {dropdown('level', 'Program', ['UG', 'PG'], true)}
-          {dropdown('course', 'Course', courses[form.level] || [], true, 'level')}
+          {dropdown('country', 'Country', countries, true)}
+          {form.country === 'Nepal' ? dropdown('state', 'Province', provinces, true) : dropdown('state', 'State', states, true)}
+          {dropdown('city', 'City', form.country === 'Nepal' ? locations.nepal : citiesByState[form.state] || [], true, 'state', true)}
+          {dropdown('course', 'Program', programs, true)}
           {dropdown('qualification', 'Academic qualification', qualifications, true, undefined, true)}
-          {dropdown('programFB', 'Program FB', [...courses.PG, ...courses.UG, 'Not Sure - Help Me Choose'])}
-          {dropdown('qualificationFB', 'Qualification FB', qualifications.slice(0, 5))}
-          {dropdown('countryFB', 'Country FB', ['India', 'Nepal'])}
-          <label className="grid gap-2 text-sm font-medium">City FB
-            <input type="text" className={input} placeholder="Enter city" maxLength={200} disabled={!!app}
-              value={form.cityFB || ''} onChange={e => setForm({ ...form, cityFB: e.target.value })}/>
-          </label>
           <div className="flex justify-end gap-3 border-t border-primary-100 pt-6 md:col-span-2"><button className={outline} type="button" onClick={() => run(() => load(true))}>Cancel</button><button className={button} disabled={!ready || busy}>{app ? 'Open application' : 'Save & Continue'}</button></div>
-        </form></> : tab === 'My Queries' ? <section className="space-y-5 rounded-lg border border-primary-100 bg-white p-5 shadow-sm">
-          <form className="space-y-3" onSubmit={e => { e.preventDefault(); void run(async () => {
-            await client.post('/queries', { body: question }); setQuestion(''); await load(); setNotice('Your question has been recorded for the admissions team.');
-          }); }}>
-            <label className="grid gap-2 font-medium">Ask the admissions team
-              <textarea className={input} rows={4} required value={question} maxLength={1000} onChange={e => setQuestion(e.target.value)}/>
-            </label>
-            <button className={button} disabled={!ready || busy || !question.trim()}>Submit Query</button>
-          </form>
-          {profile.queries?.map(q => <article className="border-t border-primary-100 pt-4" key={q._id}>
-            <time className="text-xs text-ink-soft">{new Date(q.createdAt).toLocaleString()}</time>
-            <p className="whitespace-pre-wrap break-words">{q.body}</p>
-          </article>)}
-        </section> :
+        </form></> : tab === 'My Queries' ? <MyQueries client={client} profile={profile} reload={() => load()}/>
+        : tab === 'My Communication' ? <MyCommunications client={client} profile={profile}/>
+        : tab === 'All Application Forms' && canStart ? <Apply portal={{
+          profile,
+          open: async () => (await client.post('/application', {})).data.token,
+          onChange: application => setProfile(current => current && ({ ...current, app: application })),
+        }}/> :
         <section className="space-y-4 rounded-xl bg-white p-6 shadow-sm">
-          {tab === 'My Communication' ? profile.messages.map(m => <div className="border-b border-primary-100 pb-4" key={m._id}>{m.title}<p className="text-sm text-ink-soft">{new Date(m.createdAt).toLocaleString()} · {m.meta.status}</p></div>) :
           <><h2 className="text-lg font-semibold">{profile.course} admission {app?.applicationNo}</h2>
           <p>{app ? 'Application status · ' + (app.awaitingPayment ? 'Awaiting payment' : app.status) : profile.profileComplete ? 'Your profile is complete. You can now start your application.' : 'Complete your profile to begin your application.'}</p>
           {app && <p>Application fee ₹{app.fee} · Payment {app.payment.status} {app.payment.receiptNo}</p>}
-          {applicationButton}</>}
+          {applicationButton}</>
         </section>}
     </main>
     <DeveloperCredit className="lg:hidden" />

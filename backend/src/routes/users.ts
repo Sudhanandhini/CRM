@@ -3,7 +3,7 @@ import { Router } from 'express';
 import User from '../models/User.js';
 import LeadConfig from '../models/LeadConfig.js';
 import { ah, allow, HttpError } from '../middleware/auth.js';
-import { trashRoutes } from '../utils/softDelete.js';
+import { trashRoutes } from '../utils/trashRoutes.js';
 
 /** Team accounts: Super Admin, Admission Managers, Counsellors (lead owners) and Accounts. */
 const r = Router();

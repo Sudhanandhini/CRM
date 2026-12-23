@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Upload, Trash2, Printer, Loader2, ChevronDown, ChevronUp } from 'lucide-react';
+import { CheckCircle2, Upload, Trash2, Printer, Loader2, ChevronDown, ChevronUp, LockKeyhole } from 'lucide-react';
 import api, { fileUrl } from '../api';
 import { Button, Field, Input, Textarea, Select, Loading, inr, fmtDateTime, toast, errMsg } from '../components/ui';
 import DeveloperCredit from '../components/DeveloperCredit';
@@ -10,7 +10,7 @@ import type { FormField } from './leads/shared';
 
 declare global { interface Window { Razorpay?: any } }
 
-function Shell({ institution, wide, children }: { institution?: string; wide?: boolean; children: ReactNode }) {
+function PublicShell({ institution, wide, children }: { institution?: string; wide?: boolean; children: ReactNode }) {
   const w = wide ? 'max-w-5xl' : 'max-w-3xl';
   return (
     <div className="flex min-h-screen flex-col bg-canvas">
@@ -37,22 +37,50 @@ function loadRazorpay() {
   });
 }
 
-/** The application itself, opened with its private link: details, documents, submit, pay. */
-export default function Apply() {
-  const { token } = useParams();
+interface PortalForm {
+  profile: { name: string; email: string; phone: string; course: string; country: string; state: string; city: string; qualification: string; app?: unknown };
+  open: () => Promise<string>;
+  onChange: (application: any) => void;
+}
+
+function InlineShell({ children }: { children: ReactNode }) {
+  return <div className="min-w-0">{children}</div>;
+}
+
+export default function Apply({ portal }: { portal?: PortalForm }) {
+  const Shell = portal ? InlineShell : PublicShell;
+  const { token: linkToken } = useParams();
+  const [portalToken, setPortalToken] = useState('');
+  const token = linkToken || portalToken;
+  const opening = useRef<Promise<string> | null>(null);
+  // Reuse one request across concurrent actions and development-mode effect replays.
+  const openDraft = async () => {
+    if (!portal) throw new Error('Sign in to the student portal');
+    try {
+      const key = await (opening.current ??= portal.open());
+      setPortalToken(key);
+      return key;
+    } catch (e) {
+      opening.current = null;
+      throw e;
+    }
+  };
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const [data, setData] = useState<any>(null);
   const [sent, setSent] = useState<any>(null); // the email already has an application: its link was emailed
   const [error, setError] = useState('');
-  const [step, setStep] = useState(Number(sp.get('step')) || 0);
+  const [requestedStep, setStep] = useState(Number(sp.get('step')) || 0);
+  const [consent, setConsent] = useState(false);
   const [answers, setAnswers] = useState<any>({});
   const [base, setBase] = useState<any>({});
   const [busy, setBusy] = useState('');
   const url = `/public/apply/${token}`;
+  const draftUrl = async () => token ? url : `/public/apply/${await openDraft()}`;
   // keep: refresh the application (e.g. after an upload) without discarding what is typed but not saved yet
   const load = (d, keep = false) => {
     setData(d);
+    if (d.application._id) portal?.onChange(d.application);
     if (keep) return;
     const a = { ...(d.application.answers || {}) };
     // Split the name given on the start page into first / last name the first time the form is opened.
@@ -64,15 +92,33 @@ export default function Apply() {
     setBase({ name: d.application.name, email: d.application.email, phone: d.application.phone, level: d.application.level, course: d.application.course });
   };
   useEffect(() => {
-    // /apply opens the full form straight away; the application is created when Basic details are first saved.
-    if (!token) {
-      api.get('/public/form').then((r) => load({ form: r.data, application: { status: 'draft', answers: {}, documents: [], name: '', email: '', phone: '', fee: 0 } })).catch(errMsg);
-      return;
-    }
-    api.get(url).then((r) => load(r.data)).catch((e) => setError(e.message));
-  }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
+    let active = true;
+    const init = async () => {
+      const p = portal?.profile;
+      const key = linkToken || (p?.app ? await openDraft() : '');
+      if (key) return (await api.get(`/public/apply/${key}`)).data;
+      // Viewing a blank form must not create a draft or lock the student's profile.
+      const { data: form } = await api.get('/public/form');
+      const program = p && form.programs.find(item => item.course === p.course);
+      return { form, portal: !!p, application: {
+        status: 'draft', documents: [], name: p?.name || '', email: p?.email || '', phone: p?.phone || '',
+        course: p?.course, level: program?.level, fee: program?.fee ?? 0,
+        answers: p ? { country: p.country, corrCountry: p.country, state: p.state, city: p.city, qualification: p.qualification } : {},
+      }};
+    };
+    init().then(d => {
+      if (!active) return;
+      if (d.portal) setStep(0);
+      setConsent(false);
+      load(d);
+    }).catch(e => { if (active) setError(e.response?.data?.message || e.message); });
+    return () => { active = false; };
+  }, [linkToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fields: FormField[] = data?.form.fields || [];
+  const fields: FormField[] = useMemo(() => {
+    const configured: FormField[] = data?.form.fields || [];
+    return data?.portal ? configured.map(f => ({ ...f, required: true })) : configured;
+  }, [data]);
   const stepOf = (f: FormField) => f.step || f.section || 'Other details';
   const steps = useMemo(() => {
     const out: string[] = [];
@@ -80,9 +126,9 @@ export default function Apply() {
     if (!out.length) out.push('Basic details');
     if (!fields.some((f) => f.type === 'file')) out.push('Documents'); // forms without file fields use the document list
     return out;
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fields]);
 
-  if (error) return <Shell><div className="panel p-6"><h1 className="text-xl font-semibold">Link not valid</h1><p className="mt-2 text-ink-soft">{error}</p><a href="/student" className="mt-4 inline-block text-primary-500 underline">Sign in to the student portal</a></div></Shell>;
+  if (error) return <Shell><div className="panel p-6"><h1 className="text-xl font-semibold">Could not load the application</h1><p className="mt-2 text-ink-soft">{error}</p><a href="/student" className="mt-4 inline-block text-primary-500 underline">Return to the student portal</a></div></Shell>;
   if (!data) return <Shell><Loading /></Shell>;
   const { application: app, form } = data;
   if (!token && !form.open) return <Shell institution={form.institution}><h1 className="text-[26px] font-semibold">{form.title}</h1><p className="mt-6 rounded-md bg-amber-50 px-4 py-3 text-amber-800">Applications are closed at the moment. Please check back later.</p></Shell>;
@@ -108,7 +154,7 @@ export default function Apply() {
   };
 
   const save = async (next?: number) => {
-    if (!token) {
+    if (!token && !portal) {
       // Nothing to save yet: create the application once name, email, mobile and program are filled in.
       if (!fullName()?.trim() || !base.email?.trim() || !base.phone?.trim() || !base.course) {
         if (next !== undefined && next !== 0 && next !== -1) { toast('Fill in the Basic details first: name, email, mobile number and program', 'error'); return false; }
@@ -128,7 +174,8 @@ export default function Apply() {
     }
     setBusy('save');
     try {
-      const { data: d } = await api.put(url, { ...base, name: fullName(), answers });
+      const target = await draftUrl();
+      const { data: d } = await api.put(target, { ...base, name: fullName(), answers });
       load(d);
       if (next !== undefined) {
         setStep(next);
@@ -138,7 +185,7 @@ export default function Apply() {
     } catch (e) { errMsg(e); return false; } finally { setBusy(''); }
   };
   const uploadDoc = async (label: string, list?: FileList | null, f?: FormField) => {
-    if (!token) return toast('Save the Basic details first, then upload your documents', 'error');
+    if (!token && !portal) return toast('Save the Basic details first, then upload your documents', 'error');
     const files = Array.from(list || []);
     if (!files.length) return;
     const maxMB = f?.maxMB || 10;
@@ -151,13 +198,26 @@ export default function Apply() {
     const fd = new FormData();
     files.forEach((file) => { fd.append('files', file); fd.append('labels', label); });
     setBusy(`doc-${label}`);
-    try { load((await api.post(`${url}/documents`, fd)).data, true); } catch (e) { errMsg(e); } finally { setBusy(''); }
+    try {
+      const target = await draftUrl();
+      load((await api.post(`${target}/documents`, fd)).data, true);
+    } catch (e) { errMsg(e); } finally { setBusy(''); }
   };
-  const removeDoc = async (i: number) => { try { load((await api.delete(`${url}/documents/${i}`)).data, true); } catch (e) { errMsg(e); } };
+  const removeDoc = async (i: number) => {
+    setBusy('remove');
+    try { load((await api.delete(`${url}/documents/${i}`)).data, true); }
+    catch (e) { errMsg(e); } finally { setBusy(''); }
+  };
   const submit = async () => {
     if (!(await save())) return;
     setBusy('submit');
-    try { const result = (await api.post(`${url}/submit`)).data; load(result); toast(result.application.awaitingPayment ? 'Complete payment to submit your application' : 'Application submitted'); window.scrollTo(0, 0); } catch (e) { errMsg(e); } finally { setBusy(''); }
+    try {
+      const target = await draftUrl();
+      const result = (await api.post(`${target}/submit`, { consent })).data;
+      load(result);
+      toast(result.application.awaitingPayment ? 'Complete payment to submit your application' : 'Application submitted');
+      window.scrollTo(0, 0);
+    } catch (e) { errMsg(e); } finally { setBusy(''); }
   };
   const pay = async () => {
     setBusy('pay');
@@ -186,10 +246,9 @@ export default function Apply() {
   };
 
   /* ---------- after submission ---------- */
-  if (!editable) {
+  const summary = () => {
     const paid = app.payment?.status === 'paid';
     return (
-      <Shell institution={form.institution}>
         <div className="panel p-6">
           <div className="flex items-start gap-3 [overflow-wrap:anywhere]">
             <CheckCircle2 className="mt-1 shrink-0 text-emerald-600" />
@@ -224,11 +283,11 @@ export default function Apply() {
               </dl>
             </div>
           )}
-          <p className="mt-6 text-sm text-ink-faint">Keep this link to check your status. We will also email you updates.</p>
+          {!portal && <p className="mt-6 text-sm text-ink-faint">Keep this link to check your status. We will also email you updates.</p>}
         </div>
-      </Shell>
     );
-  }
+  };
+  if (!editable && !portal) return <Shell institution={form.institution}>{summary()}</Shell>;
 
   /* ---------- filling in ---------- */
   const docsOf = (label: string) => app.documents.map((d, i) => ({ ...d, i })).filter((d) => d.label === label);
@@ -239,16 +298,16 @@ export default function Apply() {
   const uploader = (label: string, f?: FormField) => (
     <div>
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary-100 bg-white px-2 py-1.5">
-        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-primary-200 bg-canvas px-2.5 py-1 text-[13px] text-ink hover:bg-primary-50">
+        {editable && <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-primary-200 bg-canvas px-2.5 py-1 text-[13px] text-ink hover:bg-primary-50">
           {busy === `doc-${label}` ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}Choose files
           <input type="file" multiple className="sr-only" aria-label={label} accept={f?.accept || '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx'}
             onChange={(e) => { uploadDoc(label, e.target.files, f); e.target.value = ''; }} />
-        </label>
+        </label>}
         {!docsOf(label).length && <span className="text-sm text-ink-faint">No file chosen</span>}
         {docsOf(label).map((d) => (
           <span key={d.i} className="inline-flex max-w-full items-center gap-1 rounded bg-primary-50 px-2 py-0.5 text-sm">
             <a href={fileUrl(d.path)} target="_blank" rel="noreferrer" className="truncate text-primary-500 underline">{d.name}</a>
-            <button type="button" onClick={() => removeDoc(d.i)} className="text-ink-faint hover:text-red-700" aria-label={`Remove ${d.name}`}><Trash2 size={13} /></button>
+            {editable && <button type="button" onClick={() => removeDoc(d.i)} className="text-ink-faint hover:text-red-700" aria-label={`Remove ${d.name}`}><Trash2 size={13} /></button>}
           </span>
         ))}
       </div>
@@ -258,8 +317,8 @@ export default function Apply() {
   const control = (f: FormField) => {
     const v = getV(f.key) ?? '';
     const set = (x) => setV(f.key, x);
-    const lockEmail = !!token && (f.key === 'email' || (f.key === 'phone' && data.portal));
-    const common = { required: f.required, placeholder: f.placeholder, 'aria-label': f.label, disabled: lockEmail, title: lockEmail ? 'Contact the office to change verified details' : undefined };
+    const locked = (f.key === 'email' && !!(token || portal)) || (f.key === 'phone' && data.portal);
+    const common = { required: f.required, placeholder: f.placeholder, 'aria-label': f.label, disabled: locked, title: locked ? 'Contact the office to change verified details' : undefined };
     switch (f.type) {
       case 'textarea': return <Textarea rows={3} {...common} value={v} onChange={(e) => set(e.target.value)} />;
       case 'select': return <Select {...common} value={v} placeholder={f.placeholder || 'Select an option'} onChange={(e) => set(e.target.value)} options={f.options || []} />;
@@ -270,7 +329,7 @@ export default function Apply() {
           ))}
         </div>
       );
-      case 'checkbox': return <input type="checkbox" className="h-4 w-4 accent-[#062a52]" aria-label={f.label} checked={!!v} onChange={(e) => set(e.target.checked)} />;
+      case 'checkbox': return <input type="checkbox" required={f.required} className="h-4 w-4 accent-[#062a52]" aria-label={f.label} checked={!!v} onChange={(e) => set(e.target.checked)} />;
       case 'agree': return <label className="inline-flex items-center gap-1.5 text-[14px]"><input type="checkbox" required={f.required} checked={!!v} onChange={(e) => set(e.target.checked)} className="h-4 w-4 accent-[#062a52]" />I Agree</label>;
       case 'file': return uploader(f.label, f);
       case 'phone': return (
@@ -317,11 +376,11 @@ export default function Apply() {
     return out;
   };
 
+  const documentStep = steps.find(s => fields.some(f => f.type === 'file' && stepOf(f) === s)) || 'Documents';
   const stepBody = (name: string, idx: number) => {
     const inStep = fields.filter((f) => stepOf(f) === name);
     const sections: string[] = [];
     inStep.forEach((f) => { const s = f.section || ''; if (!sections.includes(s)) sections.push(s); });
-    const firstFileStep = steps.find((s) => fields.some((f) => f.type === 'file' && stepOf(f) === s));
     return (
       <div className="space-y-6">
         {idx === 0 && (
@@ -336,8 +395,8 @@ export default function Apply() {
               </label>
               {/* Forms without the name / mobile / email fields still ask for them here */}
               {!has('firstName') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Full name<span className="text-red-600"> *</span></span><Input required value={base.name} onChange={(e) => setBase({ ...base, name: e.target.value })} /></label>}
-              {!has('phone') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Mobile number<span className="text-red-600"> *</span></span><Input required disabled={!!token && data.portal} value={base.phone} onChange={(e) => setBase({ ...base, phone: e.target.value })} /></label>}
-              {!has('email') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Email</span><Input type="email" required={!token} disabled={!!token} value={getV('email') || ''} onChange={(e) => setV('email', e.target.value)} /></label>}
+              {!has('phone') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Mobile number<span className="text-red-600"> *</span></span><Input required disabled={data.portal} value={base.phone} onChange={(e) => setBase({ ...base, phone: e.target.value })} /></label>}
+              {!has('email') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Email</span><Input type="email" required={!token} disabled={!!token || !!portal} value={getV('email') || ''} onChange={(e) => setV('email', e.target.value)} /></label>}
             </div>
           </section>
         )}
@@ -351,7 +410,7 @@ export default function Apply() {
             </section>
           );
         })}
-        {(name === 'Documents' || name === firstFileStep) && (form.requiredDocs.length > 0 || name === 'Documents') && (
+        {name === documentStep && (form.requiredDocs.length > 0 || name === 'Documents') && (
           <section>
             <h3 className="mb-3 text-[19px] font-semibold text-ink">{name === 'Documents' ? 'Documents' : 'Other documents'}</h3>
             <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
@@ -368,39 +427,79 @@ export default function Apply() {
 
   const COLORS = ['border-l-amber-400', 'border-l-blue-600', 'border-l-green-500', 'border-l-cyan-400', 'border-l-purple-500', 'border-l-rose-400'];
   const last = steps.length - 1;
+  const validField = (f: FormField) => {
+    if (!shown(f)) return true;
+    if (f.type === 'file') return !f.required || docsOf(f.label).length > 0;
+    const value = getV(f.key);
+    if (f.type === 'agree' || f.type === 'checkbox') return !f.required || value === true;
+    const text = String(value ?? '').trim();
+    if (!text) return !f.required;
+    if (f.type === 'select' || f.type === 'radio') return f.options?.includes(value);
+    if (f.type === 'phone') return text.replace(/\D/g, '').length >= 10;
+    if (f.type === 'email') return /^[^\s@]+@[^\s@]+$/.test(text);
+    if (f.type === 'number') return Number.isFinite(Number(text));
+    if (f.type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(text) && Number.isFinite(Date.parse(text));
+    return true;
+  };
+  const problems = steps.map((name, i) => {
+    if (i === 0) {
+      if (progIndex < 0) return 'Choose the program you are applying for.';
+      if (!base.email?.trim() || !base.phone?.trim() || !fullName()?.trim()) return 'Enter your name, email and mobile number.';
+    }
+    const field = fields.find(f => stepOf(f) === name && !validField(f));
+    if (field) return field.type === 'file' ? `Upload ${field.label}.` : `Check ${field.section ? field.section + ' – ' : ''}${field.label}.`;
+    const missing = name === documentStep && form.requiredDocs.find(label => !docsOf(label).length);
+    return missing ? `Upload ${missing}.` : '';
+  });
+  const incomplete = problems.findIndex(Boolean);
+  const unlocked = editable && incomplete >= 0 ? incomplete : last;
+  const step = Number.isInteger(requestedStep) && requestedStep >= -1 ? Math.min(requestedStep, unlocked) : 0;
   const onStepSubmit = (e, i: number) => {
     e.preventDefault();
-    const name = steps[i];
-    const missingFile = fields.find((f) => f.type === 'file' && f.required && stepOf(f) === name && shown(f) && !docsOf(f.label).length);
-    if (missingFile) return toast(`Upload: ${missingFile.label}`, 'error');
-    if (i === 0 && progIndex < 0) return toast('Choose the program you are applying for', 'error');
+    if (busy || !editable || i > unlocked) return;
+    if (problems[i]) return toast(problems[i], 'error');
+    if (i === last && !consent) return toast('Confirm that you have reviewed your application.', 'error');
     if (i < last) save(i + 1); else submit();
   };
 
   return (
     <Shell institution={form.institution} wide>
-      <h1 className="text-[26px] font-semibold text-ink-soft">{form.title}</h1>
+      {!editable && summary()}
+      <h2 className={portal ? 'mt-4 text-xl font-semibold' : 'text-[26px] font-semibold text-ink-soft'}>{form.title}</h2>
+      {editable && data.portal && <p className="mt-2 text-sm text-ink-soft">Complete every visible field to unlock the next step. You can save a draft and return later.</p>}
       {app.status === 'correction' && <p className="mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800"><b>Please correct your application:</b> {app.reviewRemarks}</p>}
       <div className="mt-4 space-y-3">
         {steps.map((name, i) => (
           <div key={name} id={`step-${i}`} className={`scroll-mt-4 overflow-hidden rounded-md border border-l-4 border-primary-100 bg-white ${COLORS[i % COLORS.length]}`}>
-            <button type="button" onClick={() => save(step === i ? -1 : i)} aria-expanded={step === i}
-              className="flex w-full items-center justify-between gap-3 bg-[#f6f7fb] px-5 py-3.5 text-left">
+            <button type="button" disabled={!!busy || i > unlocked} onClick={() => {
+              setConsent(false);
+              const next = step === i ? -1 : i;
+              if (!editable || (portal && !token && next <= 0)) setStep(next);
+              else if (next <= step || step < 0 || document.querySelector<HTMLFormElement>(`#step-${step} form`)?.reportValidity()) void save(next);
+            }} aria-expanded={step === i}
+              className="flex w-full items-center justify-between gap-3 bg-[#f6f7fb] px-5 py-3.5 text-left disabled:cursor-not-allowed disabled:opacity-70">
               <span className="text-[15px] text-ink">{name}</span>
               <span className="flex items-center gap-3">
                 <span className="whitespace-nowrap rounded-sm bg-gray-400 px-1.5 py-0.5 text-[11px] font-semibold text-white">Step {i + 1} of {steps.length}</span>
-                {step === i ? <ChevronUp size={18} className="text-ink-soft" /> : <ChevronDown size={18} className="text-ink-soft" />}
+                {i > unlocked ? <LockKeyhole size={16} aria-label="Locked" /> : step === i ? <ChevronUp size={18} className="text-ink-soft" /> : <ChevronDown size={18} className="text-ink-soft" />}
               </span>
             </button>
             {step === i && (
               <form className="border-t border-primary-100 px-5 py-6 md:px-9" onSubmit={(e) => onStepSubmit(e, i)}>
-                {stepBody(name, i)}
-                {i === last && app.fee > 0 && <p className="mt-6 text-sm text-ink-soft">Application fee: <b>{inr(app.fee)}</b>, {paymentFirst ? 'payable before final submission. Your form will be locked when you continue.' : 'payable after you submit.'}</p>}
-                <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-primary-50 pt-4">
-                  <Button type="button" variant="ghost" onClick={() => save().then((ok) => ok && toast('Saved. You can continue later from the same link'))} loading={busy === 'save'}>Save</Button>
-                  {i < last ? <Button type="submit" loading={busy === 'save'}>Save and continue</Button>
-                    : <Button type="submit" loading={busy === 'submit'}>{paymentFirst ? 'Continue to payment' : 'Submit application'}</Button>}
-                </div>
+                <fieldset className="min-w-0" disabled={!editable || !!busy} onChange={() => setConsent(false)}>{stepBody(name, i)}</fieldset>
+                {editable && <>
+                  {i === last && problems[i] && <p className="mt-4 text-sm text-ink-soft" role="status">{problems[i]}</p>}
+                  {i === last && <label className="mt-6 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+                    <input type="checkbox" required checked={consent} disabled={!!busy} onChange={e => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-primary" />
+                    <span>I have reviewed my application and confirm that all details are correct. <strong>I understand that I cannot edit my answers or documents after submission.</strong></span>
+                  </label>}
+                  {i === last && app.fee > 0 && <p className="mt-6 text-sm text-ink-soft">Application fee: <b>{inr(app.fee)}</b>, {paymentFirst ? 'payable before final submission. Your form will be locked when you continue.' : 'payable after you submit.'}</p>}
+                  <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-primary-50 pt-4">
+                    <Button type="button" variant="ghost" disabled={!!busy} onClick={() => save().then((ok) => ok && toast(portal ? 'Saved. Resume from All Application Forms.' : 'Saved. You can continue later from the same link'))} loading={busy === 'save'}>Save</Button>
+                    {i < last ? <Button type="submit" disabled={!!busy} loading={busy === 'save'}>Save and continue</Button>
+                      : <Button type="submit" disabled={!!busy || !consent || incomplete >= 0} loading={busy === 'submit'}>{paymentFirst ? 'Submit and continue to payment' : 'Submit application'}</Button>}
+                  </div>
+                </>}
               </form>
             )}
           </div>

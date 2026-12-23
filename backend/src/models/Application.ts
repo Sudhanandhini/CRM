@@ -21,6 +21,7 @@ const applicationSchema = new mongoose.Schema({
   documents: [fileSchema],
   status: { type: String, enum: ['draft', 'submitted', 'correction', 'approved', 'rejected'], default: 'draft', index: true },
   submittedAt: Date,
+  submissionConsentAt: Date,
   awaitingPayment: Boolean,
   reviewRemarks: String,
   reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

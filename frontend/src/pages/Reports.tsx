@@ -7,11 +7,11 @@ import { useFetch, PageHeader, Card, Button, Field, Input, Loading, Empty, errMs
 const META: Record<string, { name: string; desc: string }> = {
   'lead-list': { name: 'Lead list', desc: 'Every lead with source, campaign, owner, stage and remark.' },
   'lead-sources': { name: 'Source-wise leads', desc: 'Leads, contacted, applied and paid by publisher (Facebook, Google Ads, website...).' },
-  'lead-campaigns': { name: 'Campaign performance', desc: 'Leads and conversions per campaign.' },
+  // 'lead-campaigns': { name: 'Campaign performance', desc: 'Leads and conversions per campaign.' },
   'lead-owners': { name: 'Counsellor performance', desc: 'Assigned, contacted, first response time, calls, follow-ups and conversions per owner.' },
   'lead-stages': { name: 'Lead stages', desc: 'Leads by stage and sub stage.' },
   'lead-followups': { name: 'Follow-ups', desc: 'Follow-ups done, open and overdue.' },
-  'lead-calls': { name: 'Call log', desc: 'Calls with outcome, duration and notes.' },
+  // 'lead-calls': { name: 'Call log', desc: 'Calls with outcome, duration and notes.' },
   'lead-lost': { name: 'Lost lead analysis', desc: 'Closed leads by reason and source.' },
   applications: { name: 'Applications', desc: 'Form Desk applications with status and documents.' },
   'application-payments': { name: 'Application fee payments', desc: 'Online and counter payments with receipts.' },

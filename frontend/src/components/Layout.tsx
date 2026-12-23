@@ -2,7 +2,7 @@ import DeveloperCredit from './DeveloperCredit';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard, Users, FileSpreadsheet, Bell, Menu, X, LogOut, UserCircle, ShieldCheck, Target, ClipboardCheck, FolderOpen, type LucideIcon,
+  LayoutDashboard, Users, FileSpreadsheet, Bell, Menu, X, LogOut, UserCircle, ShieldCheck, Target, ClipboardCheck, FolderOpen, MessagesSquare, type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api';
@@ -11,7 +11,7 @@ type NavItem = [to: string, label: string, icon: LucideIcon];
 const NAV: Record<string, NavItem[]> = {
   admin: [
     ['/', 'Dashboard', LayoutDashboard], ['/leads', 'Leads', Target], ['/formdesk', 'Form Desk', ClipboardCheck], ['/documents', 'Documents', FolderOpen],
-    ['/reports', 'Reports', FileSpreadsheet], ['/users', 'Users', Users], ['/permissions', 'Permissions', ShieldCheck],
+    ['/queries', 'Queries', MessagesSquare], ['/reports', 'Reports', FileSpreadsheet], ['/users', 'Users', Users], ['/permissions', 'Permissions', ShieldCheck],
   ],
   manager: [
     ['/', 'Dashboard', LayoutDashboard], ['/leads', 'Leads', Target], ['/formdesk', 'Form Desk', ClipboardCheck], ['/documents', 'Documents', FolderOpen],
@@ -109,8 +109,7 @@ export default function Layout() {
             </Link>
           </div>
         </header>
-        {/* Wide grids (Lead Manager) use the full screen width */}
-        <main className={`mx-auto w-full flex-1 px-4 py-6 sm:px-6 ${/^\/leads(\/[a-f0-9]{24})?$/.test(loc.pathname) ? 'max-w-none xl:px-5' : 'max-w-7xl xl:px-8'}`}><Outlet /></main>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 xl:px-8"><Outlet /></main>
         <DeveloperCredit className="xl:hidden" />
       </div>
     </div>

@@ -20,6 +20,7 @@ function DailyChart({ from, to, daily }: { from: string; to: string; daily: { da
     return out;
   }, [from, to, daily]);
   if (!days.length) return null;
+  if (days.at(-1)?.day !== to) return <p className="text-sm text-ink-soft">Choose up to 400 days to view the daily chart. Totals cover the entire period.</p>;
   const max = Math.max(...days.map((d) => d.n), 1);
   const W = 1100; const H = 220; const pad = { l: 30, b: 24, t: 10 };
   const bw = (W - pad.l) / days.length;
@@ -46,7 +47,7 @@ function DailyChart({ from, to, daily }: { from: string; to: string; daily: { da
           );
         })}
       </svg>
-      {hover != null && (
+      {hover != null && days[hover] && (
         <div className="pointer-events-none absolute top-0 rounded-md bg-white px-2.5 py-1.5 text-xs shadow-lg ring-1 ring-primary-100"
           style={{ left: `${Math.min(((pad.l + hover * bw) / W) * 100, 80)}%` }}>
           <b className="text-primary">{days[hover].n}</b> <span className="text-ink-soft">leads on {label(days[hover].day)}</span>
@@ -66,14 +67,16 @@ export default function LeadAnalytics() {
     setPreset(v);
     if (v !== 'custom') setRange({ from: isoDate(new Date(Date.now() - (Number(v) - 1) * 864e5)), to: isoDate() });
   };
-  const { data, loading, error } = useFetch<any>('/leads/analytics', { ...range, ...(source && { source }) });
+  const valid = !!range.from && !!range.to && range.from <= range.to;
+  const filters = { ...range, ...(source && { source }) };
+  const { data, loading, error, reload } = useFetch<any>(valid && '/leads/analytics', filters);
   const f = data?.funnel;
-  const exportReport = (type: string) => download(`/reports/${type}`, range, type).catch(errMsg);
+  const exportReport = (type: string) => download(`/reports/${type}`, filters, type).catch(errMsg);
 
   return (
     <>
-      <PageHeader title="Leads" subtitle="Where leads come from and how many turn into admissions." />
       <LeadTabs />
+      <PageHeader title="Analytics" subtitle="Where leads come from and how many turn into admissions." />
       <div className="mb-5 flex flex-wrap items-end gap-2">
         <Field label="Period" className="w-44"><Select value={preset} onChange={(e) => choose(e.target.value)} options={PRESETS} /></Field>
         {preset === 'custom' && <>
@@ -81,14 +84,15 @@ export default function LeadAnalytics() {
           <Field label="To" className="w-40"><Input type="date" value={range.to} min={range.from} onChange={(e) => setRange({ ...range, to: e.target.value })} /></Field>
         </>}
         <Field label="Source" className="w-44"><Select value={source} placeholder="All sources" onChange={(e) => setSource(e.target.value)} options={config.sources} /></Field>
-        {manager && <div className="ml-auto flex flex-wrap gap-2">
+        {manager && valid && <div className="ml-auto flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={() => exportReport('lead-sources')}><Download size={14} />Sources (Excel)</Button>
           <Button variant="secondary" size="sm" onClick={() => exportReport('lead-owners')}><Download size={14} />Counsellors (Excel)</Button>
         </div>}
       </div>
 
-      {error && !loading && <Card><p className="text-sm text-red-800">Analytics could not be loaded: {error}</p></Card>}
-      {loading && !data ? <Loading /> : data && (
+      {!valid ? <Card>Choose both dates and make sure the start date is on or before the end date.</Card>
+        : error ? <Card><p className="mb-2 text-sm text-red-800">Could not load analytics. {error}</p><Button onClick={reload}>Retry</Button></Card>
+        : loading || !data ? <Loading /> : (
         <div className={loading ? 'opacity-60' : ''}>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <Stat label="Leads" value={data.total} />
@@ -109,7 +113,7 @@ export default function LeadAnalytics() {
             </Card>
             <Card title="Leads per day" className="lg:col-span-2"><DailyChart from={range.from} to={range.to} daily={data.daily} /></Card>
             <Card title="Lead stages">
-              <BarList rows={config.stages.map((s) => ({ key: s.name, label: s.name, value: data.byStage.find((x) => x.stage === s.name)?.n || 0 })).filter((r) => r.value)} />
+              <BarList rows={data.byStage.map(x => ({ key: x.stage || 'Unknown', label: x.stage || 'Unknown', value: x.n }))} />
             </Card>
             <Card title="Why leads were closed">
               <BarList rows={data.lost.map((x) => ({ key: x.reason, label: x.reason, value: x.n }))} empty="No closed leads in this period" />

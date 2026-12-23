@@ -3,7 +3,7 @@ import { Router } from 'express';
 import Application from '../models/Application.js';
 import Lead from '../models/Lead.js';
 import { ah, allow, HttpError } from '../middleware/auth.js';
-import { trashRoutes } from '../utils/softDelete.js';
+import { trashRoutes } from '../utils/trashRoutes.js';
 import { logActivity, appUrl } from '../utils/leads.js';
 import { notifyUsers, sendEmail } from '../utils/notify.js';
 import { sendExcel, fmtDate } from '../utils/excel.js';

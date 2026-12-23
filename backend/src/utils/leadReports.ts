@@ -3,7 +3,7 @@ import Lead, { LeadActivity } from '../models/Lead.js';
 import Application from '../models/Application.js';
 import User from '../models/User.js';
 import { fmtDate } from './excel.js';
-import { istDay } from './leads.js';
+import { activeLeadLookup, istDay } from './leads.js';
 import { MANAGERS } from './permissions.js';
 
 /** Lead and admission reports added to the Reports page. Staff and faculty get their own leads only. */
@@ -33,6 +33,7 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
 async function leadsIn(req, extra: AnyDoc = {}) {
   const f: AnyDoc = { ...own(req), ...extra };
+  if (req.query.source) f.source = String(req.query.source);
   const c = created(req.query); if (c) f.createdAt = c;
   return f;
 }
@@ -84,13 +85,14 @@ export const leadHandlers = {
     const users = await User.find({ _id: { $in: rows.map((x) => x._id).filter(Boolean) } }).select('name').lean();
     const c = created(req.query);
     const acts = await LeadActivity.aggregate([{ $match: { type: { $in: ['call', 'followup'] }, ...(c && { createdAt: c }) } },
+      ...activeLeadLookup(req.query.source ? { source: String(req.query.source) } : {}),
       { $group: { _id: { u: '$user', t: '$type' }, n: { $sum: 1 }, done: { $sum: { $cond: [{ $ifNull: ['$doneAt', false] }, 1, 0] } } } }]);
     const a = (u, t) => acts.find((x) => String(x._id.u) === String(u) && x._id.t === t);
     return { filename: 'lead-owners', title: 'Counsellor Performance', filters: period(req.query),
       columns: [{ header: 'Lead owner', key: 'name', width: 22 }, { header: 'Assigned', key: 'leads', width: 10 }, { header: 'Untouched', key: 'untouched', width: 10 },
         { header: 'Contacted', key: 'contacted', width: 10 }, { header: 'Avg first response (mins)', key: 'avg', width: 14 }, { header: 'Calls', key: 'calls', width: 8 },
         { header: 'Follow-ups done', key: 'fu', width: 12 }, { header: 'Applied', key: 'applied', width: 9 }, { header: 'Paid', key: 'paid', width: 8 }, { header: 'Applied %', key: 'conv', width: 10 }],
-      rows: rows.map((x) => ({ ...x, name: users.find((u) => String(u._id) === String(x._id))?.name || 'Not assigned', avg: x.avg ? Math.round(x.avg / 60000) : '',
+      rows: rows.map((x) => ({ ...x, name: users.find((u) => String(u._id) === String(x._id))?.name || 'Not assigned', avg: x.avg != null ? Math.round(x.avg / 60000) : '',
         calls: a(x._id, 'call')?.n || 0, fu: a(x._id, 'followup')?.done || 0, conv: pct(x.applied, x.leads) })) };
   },
 

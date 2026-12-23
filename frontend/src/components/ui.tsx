@@ -292,8 +292,8 @@ export const Empty = ({ title, hint, action }: { title: ReactNode; hint?: ReactN
 
 export const Loading = () => <div className="flex justify-center py-12 text-primary-300"><Loader2 className="animate-spin" /></div>;
 
-interface ModalProps { open: boolean; onClose: () => void; title: string; children?: ReactNode; footer?: ReactNode; wide?: boolean; drawer?: boolean }
-export function Modal({ open, onClose, title, children, footer, wide, drawer }: ModalProps) {
+interface ModalProps { open: boolean; onClose: () => void; title: string; children?: ReactNode; footer?: ReactNode; wide?: boolean; drawer?: boolean; centered?: boolean }
+export function Modal({ open, onClose, title, children, footer, wide, drawer, centered }: ModalProps) {
   const ref = useRef<HTMLDivElement>(null);
   // Callers pass inline onClose arrows; keep the latest in a ref so typing (re-render) doesn't re-run the focus effect.
   const closeRef = useRef(onClose);
@@ -308,14 +308,14 @@ export function Modal({ open, onClose, title, children, footer, wide, drawer }: 
   }, [open]);
   if (!open) return null;
   return (
-    <div className={`fixed inset-0 z-50 flex bg-primary-900/50 ${drawer ? 'justify-end' : 'items-start justify-center overflow-y-auto p-3 sm:p-8'}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={`w-full bg-white shadow-xl ${drawer ? 'flex max-w-[460px] flex-col' : (wide ? 'max-w-4xl rounded-lg' : 'max-w-lg rounded-lg')}`}>
-        <div className="flex items-center justify-between border-b-2 border-sand-300 px-5 py-3.5">
-          <h2 className="text-lg font-semibold">{title}</h2>
+    <div className={`fixed inset-0 z-50 flex bg-primary-900/50 ${drawer ? 'justify-end' : centered ? 'items-center justify-center p-2 sm:p-6' : 'items-start justify-center overflow-y-auto p-3 sm:p-8'}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={`flex max-h-full w-full flex-col bg-white shadow-xl ${drawer ? 'max-w-[460px]' : centered ? 'max-w-4xl overflow-hidden rounded-2xl' : (wide ? 'max-w-4xl rounded-lg' : 'max-w-lg rounded-lg')}`}>
+        <div className={`flex items-center justify-between px-5 py-3.5 ${centered ? 'border-b border-primary-100' : 'border-b-2 border-sand-300'}`}>
+          <h2 className={`text-lg font-semibold ${centered ? 'font-sans' : ''}`}>{title}</h2>
           <button onClick={onClose} className="rounded p-1 text-ink-soft hover:bg-canvas" aria-label="Close"><X size={18} /></button>
         </div>
-        <div data-modal-body className={`overflow-y-auto p-5 ${drawer ? 'min-h-0 flex-1 overscroll-contain' : 'max-h-[75vh]'}`}>{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-primary-50 px-5 py-3">{footer}</div>}
+        <div data-modal-body className={`overflow-y-auto ${centered ? 'min-h-0 overscroll-contain' : drawer ? 'min-h-0 flex-1 overscroll-contain p-5' : 'max-h-[75vh] p-5'}`}>{children}</div>
+        {footer && <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-primary-50 px-5 py-3">{footer}</div>}
       </div>
     </div>
   );

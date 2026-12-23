@@ -14,10 +14,12 @@ import Permissions from './pages/Permissions';
 import LeadManager from './pages/leads/LeadManager';
 import LeadDetails from './pages/leads/LeadDetails';
 import LeadPending from './pages/leads/LeadPending';
+import LeadDuplicates from './pages/leads/LeadDuplicates';
 import LeadAnalytics from './pages/leads/LeadAnalytics';
 import LeadSettings from './pages/leads/LeadSettings';
 import FormDesk from './pages/FormDesk';
 import Documents from './pages/Documents';
+import Queries from './pages/Queries';
 import Apply from './pages/Apply';
 
 const StudentPortal = lazy(() => import('./pages/StudentPortal'));
@@ -50,12 +52,14 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="leads" element={<Guard section="leads" roles={LEAD_ROLES}><LeadManager /></Guard>} />
+        <Route path="leads/duplicates" element={<Guard section="leads" roles={LEAD_ROLES}><LeadDuplicates /></Guard>} />
         <Route path="leads/pending" element={<Guard section="leads" roles={LEAD_ROLES}><LeadPending /></Guard>} />
         <Route path="leads/analytics" element={<Guard section="leads" roles={LEAD_ROLES}><LeadAnalytics /></Guard>} />
         <Route path="leads/settings" element={<Guard section="leads" roles={['admin', 'manager']}><LeadSettings /></Guard>} />
         <Route path="leads/:id" element={<Guard section="leads" roles={LEAD_ROLES}><LeadDetails /></Guard>} />
         <Route path="formdesk" element={<Guard section="formdesk" roles={['admin', 'manager', 'accounts']}><FormDesk /></Guard>} />
         <Route path="documents" element={<Guard section="documents" roles={LEAD_ROLES}><Documents /></Guard>} />
+        <Route path="queries" element={<Guard roles={['admin']}><Queries /></Guard>} />
         <Route path="reports" element={<Guard section="reports"><Reports /></Guard>} />
         <Route path="users" element={<Guard section="users" roles={['admin', 'manager']}><UsersPage /></Guard>} />
         <Route path="permissions" element={<Guard roles={['admin']}><Permissions /></Guard>} />
