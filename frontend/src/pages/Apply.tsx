@@ -1,5 +1,5 @@
 import { PrivateFile } from '../components/PrivateFile';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Upload, Trash2, Printer, Loader2, ChevronDown, ChevronUp, LockKeyhole } from 'lucide-react';
@@ -16,7 +16,7 @@ function PublicShell({ institution, wide, children }: { institution?: string; wi
   return (
     <div className="flex min-h-screen flex-col bg-canvas">
       <header className="border-b-[3px] border-sand bg-primary">
-        <div className={`mx-auto flex ${w} items-center justify-between px-4 py-4`}>
+        <div className={`mx-auto flex ${w} flex-wrap items-center justify-between gap-x-4 px-4 py-4 [overflow-wrap:anywhere]`}>
           <span className="font-serif text-lg font-semibold text-white">{institution || 'Admissions'}</span>
           {sessionStorage.getItem('studentSession') && <a className="text-sm text-white underline" href="/student">My profile</a>}
           <span className="text-xs text-primary-200">Powered by <Wordmark light /></span>
@@ -72,6 +72,9 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
   const [sent, setSent] = useState<any>(null); // the email already has an application: its link was emailed
   const [error, setError] = useState('');
   const [requestedStep, setStep] = useState(Number(sp.get('step')) || 0);
+  const [checkedStep, setCheckedStep] = useState(-1);
+  const [touched, setTouched] = useState<Set<string>>(new Set());
+  const [uploadError, setUploadError] = useState<{ label: string; message: string } | null>(null);
   const [consent, setConsent] = useState(false);
   const [answers, setAnswers] = useState<any>({});
   const [base, setBase] = useState<any>({});
@@ -109,6 +112,9 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     };
     init().then(d => {
       if (!active) return;
+      setCheckedStep(-1);
+      setTouched(new Set());
+      setUploadError(null);
       if (d.portal) setStep(0);
       setConsent(false);
       load(d);
@@ -189,12 +195,14 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     if (!token && !portal) return toast('Save the Basic details first, then upload your documents', 'error');
     const files = Array.from(list || []);
     if (!files.length) return;
+    const rejectFile = (message: string) => { setUploadError({ label, message }); toast(message, 'error'); };
+    setUploadError(null);
     const maxMB = f?.maxMB || 10;
     const allowed = (f?.accept || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
     for (const file of files) {
       const ext = `.${file.name.split('.').pop()?.toLowerCase()}`;
-      if (allowed.length && !allowed.includes(ext)) return toast(`${label}: only ${allowed.map((x) => x.slice(1)).join(', ')} files are allowed`, 'error');
-      if (file.size > maxMB * 1048576) return toast(`${label}: each file must be under ${maxMB} MB`, 'error');
+      if (allowed.length && !allowed.includes(ext)) return rejectFile(`${label}: only ${allowed.map((x) => x.slice(1)).join(', ')} files are allowed`);
+      if (file.size > maxMB * 1048576) return rejectFile(`${label}: each file must be under ${maxMB} MB`);
     }
     const fd = new FormData();
     files.forEach((file) => { fd.append('files', file); fd.append('labels', label); });
@@ -202,7 +210,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     try {
       const target = await draftUrl();
       load((await api.post(`${target}/documents`, fd)).data, true);
-    } catch (e) { errMsg(e); } finally { setBusy(''); }
+    } catch (e) { rejectFile(e.message); } finally { setBusy(''); }
   };
   const removeDoc = async (i: number) => {
     setBusy('remove');
@@ -299,7 +307,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
   const uploader = (label: string, f?: FormField) => (
     <div>
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary-100 bg-white px-2 py-1.5">
-        {editable && <label className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-primary-200 bg-canvas px-2.5 py-1 text-[13px] text-ink hover:bg-primary-50">
+        {editable && <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded border border-primary-200 bg-canvas px-2.5 py-1 text-sm text-ink hover:bg-primary-50 focus-within:ring-2 sm:min-h-9">
           {busy === `doc-${label}` ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}Choose files
           <input type="file" multiple className="sr-only" aria-label={label} accept={f?.accept || '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx'}
             onChange={(e) => { uploadDoc(label, e.target.files, f); e.target.value = ''; }} />
@@ -307,19 +315,37 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
         {!docsOf(label).length && <span className="text-sm text-ink-faint">No file chosen</span>}
         {docsOf(label).map((d) => (
           <span key={d.i} className="inline-flex max-w-full items-center gap-1 rounded bg-primary-50 px-2 py-0.5 text-sm">
-            <PrivateFile url={url + "/documents/" + d.i} name={d.name} className="truncate text-primary-500 underline">{d.name}</PrivateFile>
-            {editable && <button type="button" onClick={() => removeDoc(d.i)} className="text-ink-faint hover:text-red-700" aria-label={`Remove ${d.name}`}><Trash2 size={13} /></button>}
+            <PrivateFile url={url + "/documents/" + d.i} name={d.name} className="min-w-0 py-1 text-primary-500 underline [overflow-wrap:anywhere]">{d.name}</PrivateFile>
+            {editable && <button type="button" onClick={() => removeDoc(d.i)} className="shrink-0 p-2 text-ink-soft hover:text-red-700" aria-label={`Remove ${d.name}`}><Trash2 size={16} /></button>}
           </span>
         ))}
       </div>
     </div>
   );
 
-  const control = (f: FormField) => {
+  const feedback = (key: string, child: ReactNode, fileLabel?: string) => {
+    const problem = editable && ((fileLabel && uploadError?.label === fileLabel && uploadError.message)
+      || ((checkedStep === step || step === last || touched.has(key)) && errors[step]?.get(key)));
+    return <div data-invalid={problem ? 'true' : undefined}
+      onBlur={event => {
+        // Keep the action button in place between pointer down and click.
+        if (event.relatedTarget instanceof HTMLButtonElement) return;
+        setTouched(prev => new Set(prev).add(key));
+      }}>
+      <div className={problem ? 'rounded-md bg-red-50 ring-2 ring-red-500 [&_input]:!border-red-500 [&_select]:!border-red-500 [&_textarea]:!border-red-500' : ''}>
+        {child}
+      </div>
+      {problem && <span id={'error-' + key} className="mt-1 block text-sm font-medium text-red-700" role="alert">{problem}</span>}
+    </div>;
+  };
+
+  const control = (f: FormField) => feedback(f.key, renderInput(f), f.type === 'file' ? f.label : undefined);
+  const renderInput = (f: FormField) => {
     const v = getV(f.key) ?? '';
     const set = (x) => setV(f.key, x);
     const locked = (f.key === 'email' && !!(token || portal)) || (f.key === 'phone' && data.portal);
-    const common = { required: f.required, placeholder: f.placeholder, 'aria-label': f.label, disabled: locked, title: locked ? 'Contact the office to change verified details' : undefined };
+    const invalid = (checkedStep === step || step === last || touched.has(f.key)) && errors[step]?.has(f.key);
+    const common = { 'aria-invalid': !!invalid, 'aria-describedby': invalid ? 'error-' + f.key : undefined, required: f.required, placeholder: f.placeholder, 'aria-label': f.label, disabled: locked, title: locked ? 'Contact the office to change verified details' : undefined };
     switch (f.type) {
       case 'textarea': return <Textarea rows={3} {...common} value={v} onChange={(e) => set(e.target.value)} />;
       case 'select': return <Select {...common} value={v} placeholder={f.placeholder || 'Select an option'} onChange={(e) => set(e.target.value)} options={f.options || []} />;
@@ -333,22 +359,24 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
       case 'checkbox': return <input type="checkbox" required={f.required} className="h-4 w-4 accent-[#062a52]" aria-label={f.label} checked={!!v} onChange={(e) => set(e.target.checked)} />;
       case 'agree': return <label className="inline-flex items-center gap-1.5 text-[14px]"><input type="checkbox" required={f.required} checked={!!v} onChange={(e) => set(e.target.checked)} className="h-4 w-4 accent-[#062a52]" />I Agree</label>;
       case 'file': return uploader(f.label, f);
+      case 'tel':
       case 'phone': return (
         <div className="flex">
-          <span className="inline-flex items-center rounded-l-md border border-r-0 border-primary-100 bg-canvas px-3 text-[14px] text-ink-soft">+91</span>
-          <Input {...common} type="tel" inputMode="tel" minLength={10} value={v} onChange={(e) => set(e.target.value)} className="rounded-l-none" />
+          {f.type === 'phone' && <span className="inline-flex items-center rounded-l-md border border-r-0 border-primary-100 bg-canvas px-3 text-[14px] text-ink-soft">+91</span>}
+          <Input {...common} type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} placeholder="10 digits" value={v}
+            onChange={e => set(e.target.value.replace(/\D/g, ''))} className={f.type === 'phone' ? 'rounded-l-none' : ''} />
         </div>
       );
-      default: return <Input {...common} type={f.type === 'tel' ? 'tel' : f.type} value={v} onChange={(e) => set(e.target.value)} />;
+      default: return <Input {...common} type={f.type} value={v} onChange={(e) => set(e.target.value)} />;
     }
   };
 
-  const WIDTH = { full: 'md:col-span-6', half: 'md:col-span-3', third: 'md:col-span-2' };
+  const WIDTH = { full: 'col-span-full', half: 'application-half', third: 'application-third', table: '' };
   const widthOf = (f: FormField) => WIDTH[f.width || ''] || (['textarea', 'radio', 'agree'].includes(f.type) ? WIDTH.full : WIDTH.third);
   const item = (f: FormField) => {
     const Tag = ['radio', 'agree', 'file', 'checkbox'].includes(f.type) ? 'div' : 'label';
     return (
-      <Tag key={f.key} className={`block ${widthOf(f)} ${f.newRow ? 'md:col-start-1' : ''}`}>
+      <Tag key={f.key} className={`block min-w-0 ${widthOf(f)} ${f.newRow ? 'col-start-1' : ''}`}>
         <span className={`mb-1 block text-[14px] text-ink ${f.type === 'agree' ? 'mb-2' : ''}`}>{f.label}{req(f)}</span>
         {control(f)}
         {(f.type === 'file' || f.hint) && <span className="mt-1 block text-xs text-ink-soft">{f.type === 'file' ? fileHint(f) : f.hint}</span>}
@@ -356,14 +384,11 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     );
   };
   const table = (fs: FormField[]) => (
-    <div key={`t-${fs[0].key}`} className="overflow-x-auto md:col-span-6">
-      <table className="w-full min-w-[640px] border-collapse text-[14px]">
-        <thead><tr>{fs.map((f) => <th key={f.key} className="border border-primary-100 px-2 py-2 text-left font-normal text-ink">{f.label}{req(f)}</th>)}</tr></thead>
-        <tbody><tr>{fs.map((f) => <td key={f.key} className="border border-primary-100 p-2">{control(f)}</td>)}</tr></tbody>
-      </table>
+    <div key={`t-${fs[0].key}`} className="col-span-full grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-4">
+      {fs.map(item)}
     </div>
   );
-  // A section: its visible fields, with consecutive "table" fields drawn as one table.
+  // Keep each academic row together and wrap its labelled controls when space is limited.
   const sectionBody = (fs: FormField[]) => {
     const out: ReactNode[] = [];
     for (let i = 0; i < fs.length; i++) {
@@ -387,17 +412,20 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
         {idx === 0 && (
           <section>
             <h3 className="mb-3 text-[19px] font-semibold text-ink">Program Applied For</h3>
-            <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-6">
-              <label className="block md:col-span-3">
+            <div className="application-grid">
+              <label className="application-half">
                 <span className="mb-1 block text-[14px] text-ink">Program Applied For<span className="text-red-600"> *</span></span>
-                <Select required value={progIndex >= 0 ? String(progIndex) : ''} placeholder="Select an option"
-                  onChange={(e) => { const p = form.programs[Number(e.target.value)]; setBase({ ...base, level: p?.level, course: p?.course }); }}
-                  options={form.programs.map((p, i) => ({ value: String(i), label: progLabel(p) }))} />
+                {feedback("$program", <Select required value={progIndex >= 0 ? String(progIndex) : ''} placeholder="Select an option"
+                  onChange={(e) => { const p = e.target.value ? form.programs[Number(e.target.value)] : undefined; setBase({ ...base, level: p?.level, course: p?.course }); }}
+                  options={form.programs.map((p, i) => ({ value: String(i), label: progLabel(p) }))} />)}
               </label>
               {/* Forms without the name / mobile / email fields still ask for them here */}
-              {!has('firstName') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Full name<span className="text-red-600"> *</span></span><Input required value={base.name} onChange={(e) => setBase({ ...base, name: e.target.value })} /></label>}
-              {!has('phone') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Mobile number<span className="text-red-600"> *</span></span><Input required disabled={data.portal} value={base.phone} onChange={(e) => setBase({ ...base, phone: e.target.value })} /></label>}
-              {!has('email') && <label className="block md:col-span-3"><span className="mb-1 block text-[14px] text-ink">Email</span><Input type="email" required={!token} disabled={!!token || !!portal} value={getV('email') || ''} onChange={(e) => setV('email', e.target.value)} /></label>}
+              {!has('firstName') && <label className="application-half">
+                <span className="mb-1 block text-sm">Full name<span className="text-red-600"> *</span></span>
+                {feedback('$name', <Input required value={base.name || ''} onChange={e => setBase({ ...base, name: e.target.value })} />)}
+              </label>}
+              {!has('phone') && item({ key: 'phone', label: 'Mobile number', type: 'phone', required: true, width: 'half' })}
+              {!has('email') && item({ key: 'email', label: 'Email', type: 'email', required: true, width: 'half' })}
             </div>
           </section>
         )}
@@ -407,7 +435,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
           return (
             <section key={sec || '-'}>
               {sec && <h3 className="mb-3 text-[19px] font-semibold text-ink">{sec}</h3>}
-              <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-6">{sectionBody(fs)}</div>
+              <div className="application-grid">{sectionBody(fs)}</div>
             </section>
           );
         })}
@@ -416,7 +444,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
             <h3 className="mb-3 text-[19px] font-semibold text-ink">{name === 'Documents' ? 'Documents' : 'Other documents'}</h3>
             <div className="grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
               {[...form.requiredDocs, ...(name === 'Documents' ? ['Other'] : [])].map((label) => (
-                <div key={label}><span className="mb-1 block text-[14px] text-ink">{label}{label !== 'Other' && <span className="text-red-600"> *</span>}</span>{uploader(label)}
+                <div key={label}><span className="mb-1 block text-[14px] text-ink">{label}{label !== 'Other' && <span className="text-red-600"> *</span>}</span>{feedback('$doc-' + label, uploader(label), label)}
                   <span className="mt-1 block text-xs text-ink-soft">PDF or photo, up to 10 MB each</span></div>
               ))}
             </div>
@@ -428,37 +456,64 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
 
   const COLORS = ['border-l-amber-400', 'border-l-blue-600', 'border-l-green-500', 'border-l-cyan-400', 'border-l-purple-500', 'border-l-rose-400'];
   const last = steps.length - 1;
-  const validField = (f: FormField) => {
-    if (!shown(f)) return true;
-    if (f.type === 'file') return !f.required || docsOf(f.label).length > 0;
+  const nameError = 'Enter a name using letters, spaces, initials, apostrophes or hyphens.';
+  const validName = (text: string) => /^\p{L}[\p{L}\p{M} .’'\u200c\u200d-]*$/u.test(text);
+  const fieldError = (f: FormField) => {
+    if (!shown(f)) return '';
+    if (f.type === 'file') return f.required && !docsOf(f.label).length ? 'Upload ' + f.label + '.' : '';
     const value = getV(f.key);
-    if (f.type === 'agree' || f.type === 'checkbox') return !f.required || value === true;
+    if (f.type === 'agree' || f.type === 'checkbox') return f.required && value !== true ? 'Please tick this box.' : '';
     const text = String(value ?? '').trim();
-    if (!text) return !f.required;
-    if (f.type === 'select' || f.type === 'radio') return f.options?.includes(value);
-    if (f.type === 'phone') return text.replace(/\D/g, '').length >= 10;
-    if (f.type === 'email') return /^[^\s@]+@[^\s@]+$/.test(text);
-    if (f.type === 'number') return Number.isFinite(Number(text));
-    if (f.type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(text) && Number.isFinite(Date.parse(text));
-    return true;
-  };
-  const problems = steps.map((name, i) => {
-    if (i === 0) {
-      if (progIndex < 0) return 'Choose the program you are applying for.';
-      if (!base.email?.trim() || !base.phone?.trim() || !fullName()?.trim()) return 'Enter your name, email and mobile number.';
+    if (!text && !f.required && !['phone', 'email'].includes(f.key)) return '';
+    if (['phone', 'tel'].includes(f.type) || f.key === 'phone')
+      return /^\d{10}$/.test(String(value ?? '')) ? '' : 'Enter exactly 10 digits.';
+    if (!text) return 'This field is required.';
+    if (/^(first|middle|last|full|father|mother|guardian|applicant|parent|student|emergencyContact)?name$/i.test(f.key)) {
+      if (text === '.' && ['middleName', 'lastName'].includes(f.key)) return '';
+      if (!validName(text)) return nameError;
     }
-    const field = fields.find(f => stepOf(f) === name && !validField(f));
-    if (field) return field.type === 'file' ? `Upload ${field.label}.` : `Check ${field.section ? field.section + ' – ' : ''}${field.label}.`;
-    const missing = name === documentStep && form.requiredDocs.find(label => !docsOf(label).length);
-    return missing ? `Upload ${missing}.` : '';
+    if (['select', 'radio'].includes(f.type) && !f.options?.includes(value)) return 'Select a valid option.';
+    if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return 'Enter a valid email address.';
+    if (f.type === 'number' && !Number.isFinite(Number(text))) return 'Enter a number.';
+    if (f.type === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(Date.parse(text)))) return 'Enter a valid date.';
+    return '';
+  };
+  const errors = steps.map((name, i) => {
+    const issues = new Map<string, string>();
+    if (i === 0) {
+      if (progIndex < 0) issues.set('$program', 'Choose a program.');
+      if (!has('firstName') && !validName((base.name || '').trim())) issues.set('$name', nameError);
+      for (const key of ['phone', 'email']) {
+        if (has(key)) continue;
+        const issue = fieldError({ key, type: key, label: key, required: true });
+        if (issue) issues.set(key, issue);
+      }
+    }
+    for (const f of fields) {
+      if (stepOf(f) !== name) continue;
+      const issue = fieldError(f);
+      if (issue) issues.set(f.key, issue);
+    }
+    if (name === documentStep) for (const label of form.requiredDocs) {
+      if (!docsOf(label).length) issues.set('$doc-' + label, 'Upload ' + label + '.');
+    }
+    return issues;
   });
-  const incomplete = problems.findIndex(Boolean);
+  const incomplete = errors.findIndex(issues => issues.size > 0);
   const unlocked = editable && incomplete >= 0 ? incomplete : last;
   const step = Number.isInteger(requestedStep) && requestedStep >= -1 ? Math.min(requestedStep, unlocked) : 0;
   const onStepSubmit = (e, i: number) => {
     e.preventDefault();
     if (busy || !editable || i > unlocked) return;
-    if (problems[i]) return toast(problems[i], 'error');
+    if (errors[i].size) {
+      setCheckedStep(i);
+      requestAnimationFrame(() => {
+        const field = document.querySelector<HTMLElement>('#step-' + i + ' [data-invalid="true"]');
+        field?.scrollIntoView({ block: 'center', inline: 'nearest' });
+        field?.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
+      });
+      return toast('Correct the highlighted fields to continue.', 'error');
+    }
     if (i === last && !consent) return toast('Confirm that you have reviewed your application.', 'error');
     if (i < last) save(i + 1); else submit();
   };
@@ -469,7 +524,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
       <h2 className={portal ? 'mt-4 text-xl font-semibold' : 'text-[26px] font-semibold text-ink-soft'}>{form.title}</h2>
       {editable && data.portal && <p className="mt-2 text-sm text-ink-soft">Complete every visible field to unlock the next step. You can save a draft and return later.</p>}
       {app.status === 'correction' && <p className="mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800"><b>Please correct your application:</b> {app.reviewRemarks}</p>}
-      <div className="mt-4 space-y-3">
+      <div className="mt-4 space-y-3 [overflow-wrap:anywhere]">
         {steps.map((name, i) => (
           <div key={name} id={`step-${i}`} className={`scroll-mt-4 overflow-hidden rounded-md border border-l-4 border-primary-100 bg-white ${COLORS[i % COLORS.length]}`}>
             <button type="button" disabled={!!busy || i > unlocked} onClick={() => {
@@ -478,24 +533,24 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
               if (!editable || (portal && !token && next <= 0)) setStep(next);
               else if (next <= step || step < 0 || document.querySelector<HTMLFormElement>(`#step-${step} form`)?.reportValidity()) void save(next);
             }} aria-expanded={step === i}
-              className="flex w-full items-center justify-between gap-3 bg-[#f6f7fb] px-5 py-3.5 text-left disabled:cursor-not-allowed disabled:opacity-70">
+              className="flex w-full items-center justify-between gap-2 bg-[#f6f7fb] px-3 py-3.5 text-left disabled:cursor-not-allowed disabled:opacity-70 sm:px-5">
               <span className="text-[15px] text-ink">{name}</span>
-              <span className="flex items-center gap-3">
+              <span className="flex shrink-0 items-center gap-2">
                 <span className="whitespace-nowrap rounded-sm bg-gray-400 px-1.5 py-0.5 text-[11px] font-semibold text-white">Step {i + 1} of {steps.length}</span>
                 {i > unlocked ? <LockKeyhole size={16} aria-label="Locked" /> : step === i ? <ChevronUp size={18} className="text-ink-soft" /> : <ChevronDown size={18} className="text-ink-soft" />}
               </span>
             </button>
             {step === i && (
-              <form className="border-t border-primary-100 px-5 py-6 md:px-9" onSubmit={(e) => onStepSubmit(e, i)}>
+              <form noValidate className="application-step border-t border-primary-100 px-3 py-4 sm:p-6 xl:px-9" onSubmit={(e) => onStepSubmit(e, i)}>
                 <fieldset className="min-w-0" disabled={!editable || !!busy} onChange={() => setConsent(false)}>{stepBody(name, i)}</fieldset>
                 {editable && <>
-                  {i === last && problems[i] && <p className="mt-4 text-sm text-ink-soft" role="status">{problems[i]}</p>}
+                  {i === last && errors[i].size > 0 && <p className="mt-4 text-sm text-ink-soft" role="status">Complete the highlighted fields to submit.</p>}
                   {i === last && <label className="mt-6 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
                     <input type="checkbox" required checked={consent} disabled={!!busy} onChange={e => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-primary" />
                     <span>I have reviewed my application and confirm that all details are correct. <strong>I understand that I cannot edit my answers or documents after submission.</strong></span>
                   </label>}
                   {i === last && app.fee > 0 && <p className="mt-6 text-sm text-ink-soft">Application fee: <b>{inr(app.fee)}</b>, {paymentFirst ? 'payable before final submission. Your form will be locked when you continue.' : 'payable after you submit.'}</p>}
-                  <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-primary-50 pt-4">
+                  <div className="mt-6 flex flex-col-reverse gap-2 border-t border-primary-50 pt-4 sm:flex-row sm:justify-end max-sm:[&>button]:min-h-11">
                     <Button type="button" variant="ghost" disabled={!!busy} onClick={() => save().then((ok) => ok && toast(portal ? 'Saved. Resume from All Application Forms.' : 'Saved. You can continue later from the same link'))} loading={busy === 'save'}>Save</Button>
                     {i < last ? <Button type="submit" disabled={!!busy} loading={busy === 'save'}>Save and continue</Button>
                       : <Button type="submit" disabled={!!busy || !consent || incomplete >= 0} loading={busy === 'submit'}>{paymentFirst ? 'Submit and continue to payment' : 'Submit application'}</Button>}

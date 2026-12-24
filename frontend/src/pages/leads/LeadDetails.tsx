@@ -38,40 +38,26 @@ function AssignmentDetails({ title, children, defaultOpen = true }: { title: str
 const Item = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex items-baseline justify-between gap-3 border-t border-slate-100 py-1.5 last:pb-0"><p className="shrink-0 text-xs text-ink-soft">{label}</p><div className="text-right text-sm font-medium text-ink [overflow-wrap:anywhere]">{children}</div></div>
 );
-const accents = ['border-b-emerald-500', 'border-b-purple-500', 'border-b-amber-500', 'border-b-red-500', 'border-b-emerald-500'];
-function SummaryRow({ title, metrics }: { title: string; metrics: [string, number | string | null][] }) {
-  return <section className="mb-8" aria-label={title}>
-    <h3 className="mb-2 text-sm font-medium text-ink-soft">{title}</h3>
-    <dl className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,115px),1fr))] gap-2.5">
-      {metrics.map(([label, value], index) => (
-        <div key={label} className={'flex min-h-20 flex-col-reverse items-center justify-center gap-1 rounded-md border border-b-2 border-primary-100 bg-white px-2 py-3 text-center ' + accents[index]}>
-          <dt className="text-[13px] text-ink">{label}</dt>
-          <dd className="text-xl font-medium text-primary" title={value == null ? 'No tracking data available' : undefined}>
-            {value ?? <span aria-label="No tracking data">&mdash;</span>}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  </section>;
-}
-
 function CommunicationSummary({ messages }: { messages: any[] }) {
   const { email, sms, whatsapp } = communicationSummary(messages);
-  return <>
-    <SummaryRow title="Email Summary" metrics={[
-      ['Email Sent', email.sent], ['Open Rate', email.openRate], ['Click Rate', email.clickRate], ['Email Bounced', email.bounced],
-    ]}/>
-    <SummaryRow title="SMS Summary" metrics={[['SMS Sent', sms.sent], ['SMS Delivered', sms.delivered]]}/>
-    <SummaryRow title="WhatsApp Summary" metrics={[
-      ['WhatsApp Sent', whatsapp.sent], ['WhatsApp Delivered', whatsapp.delivered], ['Click Rate', whatsapp.clickRate],
-      ['Unsubscribe Rate', whatsapp.unsubscribeRate], ['Auto Reply', whatsapp.replies],
-    ]}/>
-    <details className="-mt-3 mb-5 text-xs leading-5 text-ink-soft">
-      <summary className="cursor-pointer">A dash means tracking data is unavailable. View sending details</summary>
-      <p className="mt-2">Automatic emails {email.automatic} &middot; Team emails {email.team} &middot; Failed emails {email.failed} &middot; Failed SMS {sms.failed}</p>
-      <p>Rates use recorded events for messages sent in the selected period. Each email counts once, including repeat sign-ins from its login link. Previews and WhatsApp drafts are excluded.</p>
-    </details>
-  </>;
+  const metrics = [
+    { label: 'Emails sent', count: email.sent, icon: Mail },
+    { label: 'SMS sent', count: sms.sent, icon: MessageSquare },
+    { label: 'WhatsApp sent', count: whatsapp.sent, icon: MessageCircle },
+    { label: 'WhatsApp drafts opened', count: whatsapp.drafts, icon: MessageCircle },
+    { label: 'Failed emails', count: email.failed, icon: Mail, failed: true },
+    { label: 'Failed SMS', count: sms.failed, icon: MessageSquare, failed: true },
+    { label: 'Failed WhatsApp messages', count: whatsapp.failed, icon: MessageCircle, failed: true },
+  ].filter(metric => metric.count > 0);
+  if (!metrics.length) return null;
+  return <dl className="mb-4 flex flex-wrap gap-2" aria-label="Communication summary">
+    {metrics.map(({ label, count, icon: Icon, failed }) => (
+      <div key={label} className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm ${failed ? 'bg-red-50 text-red-800' : 'bg-primary-50 text-primary'}`}>
+        <dt className="flex items-center gap-2"><Icon size={16} />{label}</dt>
+        <dd className="font-semibold tabular-nums">{count}</dd>
+      </div>
+    ))}
+  </dl>;
 }
 
 function LeadDocuments({ lead, onChange }: { lead: any; onChange: () => void }) {
@@ -350,13 +336,12 @@ export default function LeadDetails() {
               </>}
 
               {tab === 'comm' && <>
-                <h2 className={`${h2} mb-6 border-b border-primary-100 pb-3`}>Communication Log</h2>
-                <CommunicationSummary messages={comm} />
                 <div className="mb-4 flex flex-wrap items-center gap-3">
-                  <p className="text-[15px] font-medium text-ink">Communication Log</p>
+                  <h2 className={h2}>Communication Log</h2>
                   <div className="ml-auto w-full pt-2 sm:w-64 [&>div>button]:w-full"><DateFilter label="Select Date" from={commRange.from} to={commRange.to} range={commRange.range} onChange={setCommRange} /></div>
                 </div>
-                <TimelineList acts={comm} lead={lead} empty="No emails, SMS or WhatsApp messages yet" />
+                <CommunicationSummary messages={comm} />
+                <TimelineList acts={comm} lead={lead} empty="No communications in this period" />
               </>}
 
               {tab === 'calls' && <>

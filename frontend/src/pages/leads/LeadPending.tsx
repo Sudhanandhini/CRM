@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CountFilter, LeadContact } from './LeadListControls';
 import { CalendarDays, CalendarClock, UserPlus, Clock, CreditCard, AlertCircle, RefreshCw, ExternalLink, CheckCircle2 } from 'lucide-react';
 import api from '../../api';
@@ -17,7 +17,7 @@ export default function LeadPending() {
   const { config } = useLeadConfig();
   const { data, loading, error, reload } = useFetch<any>('/leads/pending');
   const [search, setSearch] = useState('');
-  const [selected, setSection] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
   const [doneOf, setDoneOf] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { const t = setInterval(reload, 60000); return () => clearInterval(t); }, [reload]);
@@ -36,7 +36,7 @@ export default function LeadPending() {
     { key: 'idle', label: `Inactive for ${data?.noActivityDays}+ days`, icon: Clock },
     { key: 'paymentPending', label: 'Payment pending', icon: CreditCard },
   ];
-  const section = selected ?? ['overdue', 'dueToday', 'untouched', 'upcoming', 'idle', 'paymentPending']
+  const section = sections.find(s => s.key === params.get('activity'))?.key ?? ['overdue', 'dueToday', 'untouched', 'upcoming', 'idle', 'paymentPending']
     .find(key => data?.counts[key]) ?? 'overdue';
   const rows = data?.[section] || [];
   const term = search.trim().toLowerCase();
@@ -62,7 +62,7 @@ export default function LeadPending() {
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
             {sections.map(s => <CountFilter key={s.key} label={s.label} count={data.counts[s.key] || 0} icon={s.icon}
-              selected={section === s.key} urgent={s.warn} onSelect={() => { setSection(s.key); setSearch(''); }} />)}
+              selected={section === s.key} urgent={s.warn} onSelect={() => { setParams({ activity: s.key }, { replace: true }); setSearch(''); }} />)}
           </div>
           <div className={`mt-4 grid items-start gap-4 [overflow-wrap:anywhere] [&_section]:rounded-xl [&_h2]:font-sans ${manager && data.byOwner.length ? 'xl:grid-cols-[minmax(0,1fr)_310px]' : ''}`}>
             <Card pad={false}>

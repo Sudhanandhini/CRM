@@ -1,5 +1,5 @@
 import { sendUpload } from '../middleware/upload.js';
-import { applicationProgress } from '../utils/applicationProgress.js';
+import { applicationProgress, validName, validPhone } from '../utils/applicationProgress.js';
 import type { AnyDoc } from '../types.js';
 import { Router } from 'express';
 import crypto from 'crypto';
@@ -138,7 +138,8 @@ r.post('/apply', ah(async (req, res) => {
   const { name, email, phone, level, course } = req.body;
   if (!name?.trim() || !email?.trim() || !phone?.trim()) throw new HttpError(400, 'Enter your name, email and mobile number');
   if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email.trim())) throw new HttpError(400, 'Enter a valid email address');
-  if (String(phone).replace(/\D/g, '').length < 10) throw new HttpError(400, 'Enter a valid mobile number');
+  if (!validPhone(phone)) throw new HttpError(400, 'Enter exactly 10 digits for the mobile number.');
+  if (!validName(name)) throw new HttpError(400, 'Enter a name without numbers or symbols.');
   if (await Student.exists({ $or: [{ email: email.trim().toLowerCase() }, { phone: phoneKey(phone) }] }))
     throw new HttpError(403, 'Please sign in at /student and verify your email to apply');
   const { lead } = await captureLead({ name, email, phone, level, course, source: req.body.source || 'Website', medium: req.body.medium || 'form desk', campaign: req.body.campaign });
@@ -177,6 +178,8 @@ const editable = (app: AnyDoc) => {
 };
 
 function checkApplication(app: AnyDoc, cfg: AnyDoc, portal: boolean, beforeUpload = false) {
+  if (!validPhone(app.phone)) throw new HttpError(400, 'Enter exactly 10 digits for the mobile number.');
+  if (!validName(app.name || '')) throw new HttpError(400, 'Enter a name without numbers or symbols.');
   const { missing } = applicationProgress(app, cfg.formFields, cfg.requiredDocs, portal, beforeUpload);
   if (missing.length) throw new HttpError(400, `Please complete: ${missing.join(', ')}`);
 }

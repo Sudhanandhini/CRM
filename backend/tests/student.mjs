@@ -232,6 +232,17 @@ test('website registration, email-only OTP and payment before submission', async
   await update({ school: 'Test School', showAddress: 'No', declare: 'false' });
   assert.match((await submit(true)).message, /Declaration/);
   await update({ declare: true });
+  await LeadConfig.updateOne({ key: 'main' }, { $push: { formFields: { $each: [
+    { key: 'guardianName', label: 'Guardian name', type: 'text', step: 'Contact' },
+    { key: 'emergencyPhone', label: 'Emergency phone', type: 'phone', step: 'Contact' },
+  ] } } });
+  await update({ guardianName: 'Test123', emergencyPhone: '12345678901' });
+  assert.match((await submit(true)).message, /Guardian name.*Emergency phone/);
+  await update({ guardianName: "Anne-Marie O'Neil", emergencyPhone: '12345x67890' });
+  assert.match((await submit(true)).message, /Emergency phone/);
+  await update({ emergencyPhone: '9876543210' });
+  assert.match((await submit(false)).message, /locked/);
+  await LeadConfig.updateOne({ key: 'main' }, { $pull: { formFields: { key: { $in: ['guardianName', 'emergencyPhone'] } } } });
   await LeadConfig.updateOne({ key: 'main' }, { $push: { formFields: {
     key: 'signature', label: 'Signature', type: 'file', step: 'Upload', required: false,
   } } });

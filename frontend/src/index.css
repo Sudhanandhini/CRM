@@ -22,6 +22,22 @@
   .tbl tbody tr:hover td { @apply bg-sand-50; }
 }
 
+.application-step { container: application / inline-size; }
+.application-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.application-step .field { min-width: 0; max-width: 100%; }
+@container application (min-width: 32rem) {
+  .application-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .application-half, .application-third { grid-column-end: span 3; }
+}
+@container application (min-width: 50rem) {
+  .application-grid { column-gap: 1.5rem; }
+  .application-third { grid-column-end: span 2; }
+}
+@media (max-width: 767px) {
+  .application-step .field { min-height: 44px; font-size: 16px; }
+  .application-step label:has(> input:is([type=radio], [type=checkbox])) { min-height: 44px; }
+}
+
 .lead-compact { container: compact-leads / inline-size; }
 .lead-list th button { text-align: left; }
 @container compact-leads (max-width: 1010px) {
