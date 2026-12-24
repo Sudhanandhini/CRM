@@ -38,7 +38,7 @@ export default function Users() {
     try {
       const body = { ...edit }; if (!body.password) delete body.password;
       if (edit._id) await api.put(`/users/${edit._id}`, body); else await api.post('/users', body);
-      toast(edit._id ? 'User updated' : `User added${edit.password ? '' : '. Temporary password: Welcome@123'}${edit.role === 'counsellor' ? '. Add them as a lead owner under Leads > Settings' : ''}`);
+      toast(edit._id ? 'User updated' : `User added${edit.role === 'counsellor' ? '. Add them as a lead owner under Leads > Settings' : ''}`);
       setEdit(null);
       if (showDeleted) setActive('');
       if (edit.role !== role) { setRole(edit.role); setQ(''); }
@@ -132,8 +132,8 @@ export default function Users() {
             <Field label="Employee ID"><Input value={edit.employeeId || ''} onChange={set('employeeId')} /></Field>
             <Field label="Department"><Input value={edit.department || ''} onChange={set('department')} /></Field>
             <Field label="Designation"><Input value={edit.designation || ''} onChange={set('designation')} /></Field>
-            <Field label={edit._id ? 'Reset password' : 'Password'} hint={edit._id ? 'Leave blank to keep the current password' : 'Leave blank to use Welcome@123'} className="sm:col-span-2">
-              <Input type="password" autoComplete="new-password" minLength={6} value={edit.password} onChange={set('password')} />
+            <Field label={edit._id ? 'Reset password' : 'Password'} hint={edit._id ? 'Leave blank to keep the current password' : 'At least 15 characters, up to 72 UTF-8 bytes'} className="sm:col-span-2">
+              <Input type="password" autoComplete="new-password" required={!edit._id} minLength={15} value={edit.password} onChange={set('password')} />
             </Field>
           </form>
         )}

@@ -11,6 +11,7 @@ import Notifications from './pages/Notifications';
 import Reports from './pages/Reports';
 import Profile from './pages/Profile';
 import Permissions from './pages/Permissions';
+import Backups from './pages/Backups';
 import LeadManager from './pages/leads/LeadManager';
 import LeadDetails from './pages/leads/LeadDetails';
 import LeadPending from './pages/leads/LeadPending';
@@ -63,6 +64,7 @@ export default function App() {
         <Route path="reports" element={<Guard section="reports"><Reports /></Guard>} />
         <Route path="users" element={<Guard section="users" roles={['admin', 'manager']}><UsersPage /></Guard>} />
         <Route path="permissions" element={<Guard roles={['admin']}><Permissions /></Guard>} />
+        <Route path="backups" element={<Guard roles={['admin']}><Backups /></Guard>} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/" replace />} />

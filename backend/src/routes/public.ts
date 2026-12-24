@@ -1,3 +1,4 @@
+import { sendUpload } from '../middleware/upload.js';
 import { applicationProgress } from '../utils/applicationProgress.js';
 import type { AnyDoc } from '../types.js';
 import { Router } from 'express';
@@ -239,6 +240,10 @@ r.post('/apply/:token/documents', ah(async (req, res, next) => {
   app.documents.push(...added);
   await app.save();
   res.json(await view(app));
+}));
+
+r.get('/apply/:token/documents/:index', ah((req, res) => {
+  sendUpload(res, res.locals.application.documents[Number(req.params.index)]);
 }));
 
 r.delete('/apply/:token/documents/:index', ah(async (req, res) => {

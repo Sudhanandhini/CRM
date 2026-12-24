@@ -47,6 +47,11 @@ try {
   await LeadActivity.create({ lead: rows[0]._id, user: owner, type: 'followup', title: 'Review',
     body: 'Check documents', dueAt: new Date(now.getTime() + 2 * 86400000) });
   const pending = await request('pending');
+  assert.equal((await request('?untouched=true')).total, pending.counts.untouched);
+  assert.equal((await request('?untouched=true', 'counsellor')).total, 1);
+  await Lead.updateOne({ _id: rows[0]._id }, { firstContactAt: now });
+  assert.equal((await request('?untouched=true&q=Assigned', 'counsellor')).total, 0);
+  await Lead.updateOne({ _id: rows[0]._id }, { $unset: { firstContactAt: 1 } });
   assert.equal(pending.counts.upcoming, 1);
   assert.equal(pending.upcoming[0].body, 'Check documents');
   assert.equal(pending.untouched.find(l => l.name === 'Assigned').openTasks, 2);

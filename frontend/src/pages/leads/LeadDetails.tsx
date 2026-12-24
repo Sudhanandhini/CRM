@@ -1,3 +1,4 @@
+import { PrivateFile } from '../../components/PrivateFile';
 import StageDrawer from './StageDrawer';
 import { communicationSummary } from './communicationSummary';
 import { useEffect, useState } from 'react';
@@ -8,7 +9,7 @@ import {
   FileText, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, User, History, PhoneCall, FolderOpen, MoreHorizontal, Check, Copy, ArrowRightLeft,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import api, { fileUrl } from '../../api';
+import api from '../../api';
 import {
   useFetch, Button, Modal, Field, Input, Textarea, Select, Loading, Empty, Badge, StatusBadge, FilePicker,
   fmtDate, fmtDateTime, inr, toast, errMsg,
@@ -104,7 +105,7 @@ function LeadDocuments({ lead, onChange }: { lead: any; onChange: () => void }) 
           {data.files.map((f) => (
             <li key={f._id} className="flex flex-wrap items-center gap-3 px-3 py-2">
               <FileText size={16} className="shrink-0 text-primary-400" />
-              <a href={fileUrl(f.path)} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-sm font-medium text-primary-500 hover:underline">{f.name}</a>
+              <PrivateFile url={"/documents/files/" + f._id + "/download"} name={f.name} className="min-w-0 flex-1 truncate text-sm font-medium text-primary-500 hover:underline">{f.name}</PrivateFile>
               <span className="text-xs text-ink-faint">{f.source === 'applicant' ? 'From applicant' : f.source === 'template' ? 'Generated' : f.uploadedBy?.name} · {fmtDate(f.createdAt)}</span>
               {lead.email && <Button size="sm" variant="ghost" onClick={() => email(f)}><Send size={13} />Email</Button>}
               <button className="p-1 text-ink-faint hover:text-red-700" onClick={() => remove(f)} aria-label={`Delete ${f.name}`}><Trash2 size={14} /></button>

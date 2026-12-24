@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { sectionTabs } from './sectionTabs';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import {
-  ChevronDown,
+  ChevronDown, DatabaseBackup,
   LayoutDashboard, Users, FileSpreadsheet, Bell, Menu, X, LogOut, UserCircle, ShieldCheck, Target, ClipboardCheck, FolderOpen, MessagesSquare, type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -15,6 +15,7 @@ const NAV: Record<string, NavItem[]> = {
   admin: [
     ['/', 'Dashboard', LayoutDashboard], ['/leads', 'Leads', Target], ['/formdesk', 'Admission Forms', ClipboardCheck], ['/documents', 'Documents', FolderOpen],
     ['/queries', 'Queries', MessagesSquare], ['/reports', 'Reports', FileSpreadsheet], ['/users', 'Users', Users], ['/permissions', 'Permissions', ShieldCheck],
+    ['/backups', 'Backups', DatabaseBackup],
   ],
   manager: [
     ['/', 'Dashboard', LayoutDashboard], ['/leads', 'Leads', Target], ['/formdesk', 'Admission Forms', ClipboardCheck], ['/documents', 'Documents', FolderOpen],
@@ -61,6 +62,15 @@ function SidebarMenu({ item: [path, label, Icon], unread, close, expanded, toggl
   const isLeads = path === '/leads';
   const active = pathname === path || (isLeads && pathname.startsWith('/leads/'));
   const links = isLeads ? leads : sectionTabs(path, user);
+  const itemClass = `flex w-full items-center gap-3 rounded-md border-l-[3px] px-3 py-2 text-sm ${active
+    ? 'border-sand bg-primary-600 font-medium text-white' : 'border-transparent text-primary-200 hover:bg-primary-600/60 hover:text-white'}`;
+  if (!links.length) {
+    return (
+      <Link to={path} onClick={close} aria-current={active ? 'page' : undefined} className={itemClass}>
+        <Icon size={17} strokeWidth={1.8} />{label}
+      </Link>
+    );
+  }
   const current = isLeads ? pathname : new URLSearchParams(search).get('tab');
   const selected = links.find(([key]) => key === current) || links[0];
   const id = (path.slice(1) || 'dashboard') + '-submenu';
@@ -69,8 +79,7 @@ function SidebarMenu({ item: [path, label, Icon], unread, close, expanded, toggl
     <div>
       <button type="button" aria-expanded={expanded} aria-controls={id}
         onClick={toggle}
-        className={`flex w-full items-center gap-3 rounded-md border-l-[3px] px-3 py-2 text-sm ${active
-          ? 'border-sand bg-primary-600 font-medium text-white' : 'border-transparent text-primary-200 hover:bg-primary-600/60 hover:text-white'}`}>
+        className={itemClass}>
         <Icon size={17} strokeWidth={1.8} />{label}
         {path === '/notifications' && unread > 0 && <span className="rounded-full bg-sand px-1.5 text-xs font-bold text-primary">{unread > 99 ? '99+' : unread}</span>}
         <ChevronDown size={16} className={`ml-auto transition-transform ${expanded ? 'rotate-180' : ''}`} />

@@ -1,8 +1,9 @@
+import { PrivateFile } from '../components/PrivateFile';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Upload, Trash2, Printer, Loader2, ChevronDown, ChevronUp, LockKeyhole } from 'lucide-react';
-import api, { fileUrl } from '../api';
+import api from '../api';
 import { Button, Field, Input, Textarea, Select, Loading, inr, fmtDateTime, toast, errMsg } from '../components/ui';
 import DeveloperCredit from '../components/DeveloperCredit';
 import { Wordmark } from '../components/Layout';
@@ -306,7 +307,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
         {!docsOf(label).length && <span className="text-sm text-ink-faint">No file chosen</span>}
         {docsOf(label).map((d) => (
           <span key={d.i} className="inline-flex max-w-full items-center gap-1 rounded bg-primary-50 px-2 py-0.5 text-sm">
-            <a href={fileUrl(d.path)} target="_blank" rel="noreferrer" className="truncate text-primary-500 underline">{d.name}</a>
+            <PrivateFile url={url + "/documents/" + d.i} name={d.name} className="truncate text-primary-500 underline">{d.name}</PrivateFile>
             {editable && <button type="button" onClick={() => removeDoc(d.i)} className="text-ink-faint hover:text-red-700" aria-label={`Remove ${d.name}`}><Trash2 size={13} /></button>}
           </span>
         ))}

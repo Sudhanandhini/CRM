@@ -1,9 +1,10 @@
+import { PrivateFile } from '../components/PrivateFile';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AxiosInstance } from 'axios';
 import { ArrowRight, CheckCircle2, ChevronDown, CreditCard, FileQuestion, Mail, MessageSquare, MessagesSquare, Paperclip, RefreshCw, Search } from 'lucide-react';
 import { Modal } from '../components/ui';
-import { fileUrl } from '../api';
+
 
 const input = 'w-full rounded-md border border-primary-100 bg-white px-3 py-2.5 text-sm font-normal text-ink outline-none focus:border-primary disabled:bg-canvas';
 const button = 'rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-800 disabled:opacity-50';
@@ -197,7 +198,7 @@ export function MyQueries({ client, profile, reload }: { client: AxiosInstance; 
           <time className="text-xs text-ink-soft">{when(q.createdAt)}</time>
         </div>
         <p className="mt-3 whitespace-pre-wrap break-words text-sm">{q.body}</p>
-        {q.meta?.attachment && <a className="mt-3 inline-flex items-center gap-1 text-sm text-blue-700 underline" href={fileUrl(q.meta.attachment.path)} target="_blank" rel="noreferrer"><Paperclip size={14}/>{q.meta.attachment.name}</a>}
+        {q.meta?.attachment && <PrivateFile className="mt-3 inline-flex items-center gap-1 text-sm text-blue-700 underline" url={"/student/queries/" + q._id + "/attachment"} name={q.meta.attachment.name}><Paperclip size={14}/>{q.meta.attachment.name}</PrivateFile>}
         {q.meta?.replies?.length ? q.meta.replies.map((reply, i) => (
           <div key={i} className="mt-4 rounded-lg border-l-4 border-teal-600 bg-teal-50/60 p-4 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1,3 +1,4 @@
+import { sendUpload } from '../middleware/upload.js';
 import type { AnyDoc } from '../types.js';
 import { Router } from 'express';
 import path from 'path';
@@ -89,6 +90,13 @@ r.get('/lead/:leadId', allow('admin', 'manager', 'counsellor'), ah(async (req, r
   if (!lead) throw new HttpError(404, 'Lead not found or not assigned to you');
   const folder = await leadFolder(lead);
   res.json({ folder, files: await DocFile.find({ folder: folder._id }).populate('uploadedBy', 'name').sort({ createdAt: -1 }).lean() });
+}));
+
+r.get('/files/:id/download', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
+  const file = await DocFile.findById(req.params.id);
+  if (!file) throw new HttpError(404, 'File not found');
+  await folderFor(req, file.folder);
+  sendUpload(res, { path: file.path, name: file.name });
 }));
 
 r.post('/files', allow('admin', 'manager', 'counsellor'), upload.array('files', MAX_FILES), ah(async (req, res) => {

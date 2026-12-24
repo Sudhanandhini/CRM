@@ -3,21 +3,23 @@ import axios from 'axios';
 const api = axios.create({ baseURL: `${import.meta.env.VITE_API_URL || ''}/api` });
 
 api.interceptors.request.use((cfg) => {
-  if (cfg.url?.startsWith('/public/apply/')) {
+  if (cfg.url?.startsWith('/public/apply/') || cfg.url?.startsWith('/student/')) {
     const session = sessionStorage.getItem('studentSession');
     if (session) cfg.headers['x-student-session'] = session;
     return cfg;
   }
-  const t = localStorage.getItem('vq_token');
-  if (t) cfg.headers.Authorization = `Bearer ${t}`;
+  if (!cfg.url?.startsWith('/public/')) {
+    cfg.withCredentials = true;
+    cfg.headers['X-CRM-Request'] = '1';
+  }
   return cfg;
 });
 
 api.interceptors.response.use(
   (r) => r,
   async (err) => {
-    if (err.response?.status === 401 && !err.config?.url?.includes('/auth/login')) {
-      localStorage.removeItem('vq_token');
+    if (err.response?.status === 401 && !/^\/(auth\/(login|logout|me)|public\/|student\/)/.test(err.config?.url || '')) {
+      sessionStorage.removeItem('vq_lead_nav');
       window.location.assign('/login');
     }
     // Blob errors (Excel downloads) carry JSON text
@@ -37,7 +39,5 @@ export async function download(url: string, params?: Record<string, unknown>, fa
   document.body.appendChild(a); a.click(); a.remove();
   URL.revokeObjectURL(href);
 }
-
-export const fileUrl = (p: string) => `${import.meta.env.VITE_API_URL || ''}${p}`;
 
 export default api;

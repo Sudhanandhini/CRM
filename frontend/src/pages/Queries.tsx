@@ -1,9 +1,10 @@
+import { PrivateFile } from '../components/PrivateFile';
 import { useSectionTab } from '../components/sectionTabs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Reply, Send, UserRound, Mail, MapPin, Paperclip, Phone, RefreshCw, Search } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import api, { fileUrl } from '../api';
+import api from '../api';
 import { Button, Empty, Input, Loading, PageHeader, Textarea, useFetch, toast, errMsg } from '../components/ui';
 
 interface StudentQuery {
@@ -66,10 +67,10 @@ function QueryCard({ item, admin, reload }: { item: StudentQuery; admin: boolean
       </div>
       <p className="mt-1 text-sm text-ink-soft">{[meta.group, meta.form].filter(Boolean).join(' · ')}</p>
       <p className="mt-4 whitespace-pre-wrap leading-relaxed">{body}</p>
-      {meta.attachment && <a className="mt-4 inline-flex max-w-full items-center gap-2 text-sm font-medium text-primary-500 hover:underline"
-        href={fileUrl(meta.attachment.path)} target="_blank" rel="noreferrer">
+      {meta.attachment && <PrivateFile className="mt-4 inline-flex max-w-full items-center gap-2 text-sm font-medium text-primary-500 hover:underline"
+        url={"/queries/" + item._id + "/attachment"} name={meta.attachment.name}>
         <Paperclip size={15} className="shrink-0"/>{meta.attachment.name}
-      </a>}
+      </PrivateFile>}
       {replies.map((reply, i) => <div key={i} className="mt-4 rounded-xl bg-primary-50 p-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-1">
           <strong>{reply.author}</strong><time className="text-xs text-ink-soft">{timestamp(reply.createdAt)}</time>

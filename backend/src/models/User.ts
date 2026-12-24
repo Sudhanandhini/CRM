@@ -1,5 +1,6 @@
 import type { AnyDoc } from '../types.js';
 import mongoose, { type Model } from 'mongoose';
+import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import softDelete from '../utils/softDelete.js';
 
@@ -11,6 +12,7 @@ const PHONE_RX = /^\d{10}$/;
 const userSchema = new mongoose.Schema({
   name: { type: String, required: [true, 'Name is required'], trim: true, match: [NAME_RX, 'Name can contain only letters, spaces and dots'] },
   email: { type: String, required: [true, 'Email is required'], unique: true, lowercase: true, trim: true, match: [EMAIL_RX, 'Enter a valid email address'] },
+  sessionVersion: { type: String, select: false },
   password: { type: String, required: true, minlength: 6, select: false },
   role: { type: String, enum: ['admin', 'manager', 'counsellor', 'accounts'], required: true, index: true },
   phone: { type: String, trim: true, validate: { validator: (v: string) => !v || PHONE_RX.test(v), message: 'Phone number must be exactly 10 digits' } },
@@ -38,8 +40,11 @@ userSchema.pre('validate', async function unique(this: any, next) {
 });
 
 userSchema.pre('save', async function hash(next) {
+  if (!this.isNew && ['password', 'role', 'active', 'deletedAt', 'email'].some(k => this.isModified(k))) {
+    this.sessionVersion = randomUUID();
+  }
   if (!this.isModified('password')) return next();
-  this.password = await bcrypt.hash(this.password, 10);
+  this.password = await bcrypt.hash(this.password, 12);
   next();
 });
 

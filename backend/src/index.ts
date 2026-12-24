@@ -12,7 +12,9 @@ import { backfillLeadNumbers } from './models/Lead.js';
 import { protect, grant } from './middleware/auth.js';
 import { notFound, errorHandler } from './middleware/error.js';
 import { startLeadScheduler } from './utils/leads.js';
-import { UPLOAD_DIR } from './middleware/upload.js';
+import { startBackups } from './utils/backups.js';
+import backups from './routes/backups.js';
+
 import auth from './routes/auth.js';
 import users from './routes/users.js';
 import notifications from './routes/notifications.js';
@@ -28,20 +30,34 @@ import publicRoutes from './routes/public.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 
-app.set('trust proxy', 1);
+const production = process.env.NODE_ENV === 'production';
+if (production && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || process.env.JWT_SECRET.startsWith('change_this'))) {
+  throw new Error('Set JWT_SECRET to a unique random secret of at least 32 characters before production startup');
+}
+app.set('trust proxy', process.env.TRUSTED_PROXIES || false);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
-app.use(cors({ origin: process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : true, credentials: true }));
+const origins = process.env.CLIENT_URL?.split(',').map(s => s.trim()).filter(Boolean) ?? [];
+const staffOrigins = origins.length ? origins.slice(0, 1) : production ? [] : ['http://localhost:5173', 'http://127.0.0.1:5173'];
+app.use(cors<express.Request>((req, callback) => {
+  const enquiry = req.path === '/api/public/enquiry' || req.path === '/api/public/enquiry/';
+  callback(null, { origin: enquiry && origins.length ? origins : staffOrigins, credentials: !enquiry });
+}));
+app.use(['/api', '/uploads'], (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 // Webhooks (Facebook, Razorpay) are verified against the exact bytes received, so keep the raw body for those routes only.
 app.use(express.json({ limit: '1mb', verify: (req, _res, buf) => { if (req.url?.startsWith('/api/public/webhooks')) (req as express.Request).rawBody = Buffer.from(buf); } }));
-if (process.env.NODE_ENV !== 'production') app.use(morgan('dev'));
+if (process.env.NODE_ENV !== 'production') app.use(morgan(':method :status :response-time ms'));
 
-app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d' }));
+app.use('/uploads', notFound);
 app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'Vidyqora Lead Manager' }));
 
-// Brute-force guard on sign-in only: failed attempts count, successful logins and /auth/me (called on every page load) do not.
-app.use('/api/auth/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, skipSuccessfulRequests: true,
+// Count failed sign-in and password changes without limiting routine session checks.
+app.use(['/api/auth/login', '/api/auth/password'], rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, skipSuccessfulRequests: true,
   message: { message: 'Too many failed sign-in attempts. Please wait 15 minutes and try again.' } }));
 app.use('/api/auth', auth);
+app.use('/api/backups', backups);
 // No sign-in: website enquiry form, Lead API, ad-platform webhooks and the student Form Desk.
 app.use('/api/public/enquiry', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, message: { message: 'Too many enquiries from this network. Please try again later.' } }));
 app.use('/api/public/apply', rateLimit({ windowMs: 15 * 60 * 1000, limit: 300 }));
@@ -73,5 +89,6 @@ connectDB()
   .then(() => {
     app.listen(PORT, () => console.log(`Vidyqora Lead Manager API on :${PORT}`));
     startLeadScheduler();
+    startBackups();
   })
   .catch((e) => { console.error('DB connection failed:', e.message); process.exit(1); });

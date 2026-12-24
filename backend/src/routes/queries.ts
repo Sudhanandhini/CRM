@@ -1,3 +1,4 @@
+import { sendUpload } from '../middleware/upload.js';
 import { Router } from 'express';
 import { ah, allow, protect, HttpError } from '../middleware/auth.js';
 import Lead, { LeadActivity } from '../models/Lead.js';
@@ -40,6 +41,13 @@ const inbox = ah(async (req, res) => {
 
 router.get('/', protect, allow('admin'), inbox);
 router.get('/assigned', protect, allow('counsellor', 'manager'), inbox);
+
+router.get('/:id/attachment', protect, allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
+  const query = await LeadActivity.findOne({ _id: req.params.id, type: 'note', 'meta.event': 'studentQuery' });
+  if (!query || !await Lead.exists({ _id: query.lead, ...(req.user.role !== 'admin' && { owner: req.user._id }) }))
+    throw new HttpError(404, 'Query not found');
+  sendUpload(res, query.meta?.attachment);
+}));
 
 router.post('/:id/replies', protect, allow('admin'), ah(async (req, res) => {
   const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';

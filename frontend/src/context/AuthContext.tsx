@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import type { ReactNode, Dispatch, SetStateAction } from 'react';
+import { toast } from '../components/ui';
 import api from '../api';
 import type { User } from '../types';
 
@@ -21,18 +22,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (!localStorage.getItem('vq_token')) { setReady(true); return; }
-    api.get('/auth/me').then((r) => setUser(r.data)).catch(() => localStorage.removeItem('vq_token')).finally(() => setReady(true));
+    localStorage.removeItem('vq_token');
+    api.get('/auth/me').then((r) => setUser(r.data)).catch(() => setUser(null)).finally(() => setReady(true));
   }, []);
 
   const login = useCallback(async (email: string, password: string): Promise<User> => {
     const { data } = await api.post('/auth/login', { email, password });
-    localStorage.setItem('vq_token', data.token);
     setUser(data.user);
     return data.user;
   }, []);
 
-  const logout = useCallback(() => { localStorage.removeItem('vq_token'); setUser(null); }, []);
+  const logout = useCallback(async () => {
+    try { await api.post('/auth/logout'); }
+    catch (err) {
+      if (err.response?.status !== 401) { toast('Sign out failed. Check your connection and retry.', 'error'); return; }
+    }
+    sessionStorage.removeItem('vq_lead_nav');
+    setUser(null);
+  }, []);
 
   return <AuthCtx.Provider value={{ user, setUser, ready, login, logout }}>{children}</AuthCtx.Provider>;
 }

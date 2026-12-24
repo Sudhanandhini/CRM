@@ -2,7 +2,7 @@ import type { AnyDoc } from '../types.js';
 import { Router } from 'express';
 import User from '../models/User.js';
 import LeadConfig from '../models/LeadConfig.js';
-import { ah, allow, HttpError } from '../middleware/auth.js';
+import { ah, allow, HttpError, staffPassword } from '../middleware/auth.js';
 import { trashRoutes } from '../utils/trashRoutes.js';
 
 /** Team accounts: Super Admin, Admission Managers, Counsellors (lead owners) and Accounts. */
@@ -43,7 +43,7 @@ r.get('/', allow('admin', 'manager'), ah(async (req, res) => {
 
 r.post('/', allow('admin'), ah(async (req, res) => {
   const data = pick(req.body);
-  data.password = req.body.password || 'Welcome@123';
+  data.password = staffPassword(req.body.password);
   const user = await User.create(data);
   const o = user.toObject(); delete o.password;
   res.status(201).json(o);
@@ -55,9 +55,9 @@ r.put('/:id', allow('admin'), ah(async (req, res) => {
   if (req.body.active === false && String(user._id) === String(req.user._id)) throw new HttpError(400, 'You cannot deactivate your own account');
   if (req.body.role && req.body.role !== 'admin' && String(user._id) === String(req.user._id)) throw new HttpError(400, 'You cannot remove your own admin role');
   Object.assign(user, pick(req.body));
-  if (req.body.password) user.password = req.body.password;
+  if (req.body.password !== undefined) user.password = staffPassword(req.body.password);
   await user.save();
-  const o = user.toObject(); delete o.password;
+  const o = user.toObject(); delete o.password; delete o.sessionVersion;
   res.json(o);
 }));
 

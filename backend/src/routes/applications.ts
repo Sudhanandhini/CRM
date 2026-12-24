@@ -1,3 +1,4 @@
+import { sendUpload } from '../middleware/upload.js';
 import type { AnyDoc } from '../types.js';
 import { Router } from 'express';
 import Application from '../models/Application.js';
@@ -47,6 +48,11 @@ r.get('/export', allow('admin', 'manager', 'accounts'), ah(async (req, res) => {
       submitted: fmtDate(a.submittedAt), fee: a.fee, payment: a.payment?.status, receipt: a.payment?.receiptNo, txn: a.payment?.txnId, paidAt: fmtDate(a.payment?.paidAt),
       source: (a.lead as AnyDoc)?.source, owner: (a.lead as AnyDoc)?.owner?.name })),
   });
+}));
+
+r.get('/:id/documents/:index', allow('admin', 'manager', 'accounts'), ah(async (req, res) => {
+  const app = await Application.findById(req.params.id).select('documents');
+  sendUpload(res, app?.documents[Number(req.params.index)]);
 }));
 
 r.get('/:id', allow('admin', 'manager', 'accounts'), ah(async (req, res) => {

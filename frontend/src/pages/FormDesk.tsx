@@ -1,8 +1,9 @@
+import { PrivateFile } from '../components/PrivateFile';
 import { useSectionTab } from '../components/sectionTabs';
 import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Copy, Download, ExternalLink, Plus, Trash2, ArrowUp, ArrowDown, ChevronDown, ChevronUp, FileText, Settings2, CheckCircle2, Clock, Pencil, XCircle, Files, Search, Save } from 'lucide-react';
-import api, { download, fileUrl } from '../api';
+import api, { download } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
   useFetch, Card, Pagination, usePaged, Empty, Button, Modal, Field, Input, Textarea, Select, Loading, StatusBadge, Badge,
@@ -86,7 +87,7 @@ function ApplicationView({ id, onClose, onChanged, fields, canReview, canRecord 
             <div>
               <p className="label">Documents</p>
               {!a.documents?.length ? <p className="text-sm text-ink-faint">None uploaded</p> : (
-                <ul className="space-y-1">{a.documents.map((d, i) => <li key={i}><a href={fileUrl(d.path)} target="_blank" rel="noreferrer" className="text-sm text-primary-500 hover:underline">{d.label}: {d.name}</a></li>)}</ul>
+                <ul className="space-y-1">{a.documents.map((d, i) => <li key={i}><PrivateFile url={"/applications/" + id + "/documents/" + i} name={d.name} className="text-sm text-primary-500 hover:underline">{d.label}: {d.name}</PrivateFile></li>)}</ul>
               )}
             </div>
             <div>

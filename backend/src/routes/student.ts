@@ -1,3 +1,4 @@
+import { sendUpload } from '../middleware/upload.js';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import crypto from 'node:crypto';
@@ -90,6 +91,11 @@ const studentQueries = (lead: unknown) => LeadActivity.aggregate([
   { $project: { body: 1, createdAt: 1, 'meta.group': 1, 'meta.category': 1, 'meta.form': 1, 'meta.attachment': 1,
     'meta.replies.body': 1, 'meta.replies.createdAt': 1, 'meta.replies.author': 1 } },
 ]);
+
+r.get('/queries/:id/attachment', ah(async (req, res) => {
+  const query = await LeadActivity.findOne({ _id: req.params.id, lead: res.locals.lead._id, type: 'note', 'meta.event': 'studentQuery' });
+  sendUpload(res, query?.meta?.attachment);
+}));
 
 r.get('/queries', ah(async (_req, res) => {
   res.json(await studentQueries(res.locals.lead._id));

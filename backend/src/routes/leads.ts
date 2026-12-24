@@ -1,3 +1,4 @@
+import { sendUpload } from '../middleware/upload.js';
 import type { AnyDoc } from '../types.js';
 import { Router } from 'express';
 import fs from 'fs/promises';
@@ -64,6 +65,7 @@ function filterFrom(req): AnyDoc {
   else if (q.followUp === 'none') f.nextFollowUp = null;
   if (q.applied === 'true') f.application = { $ne: null };
   if (q.reenquiry === 'true') f.enquiries = { $gt: 1 };
+  if (q.untouched === 'true') Object.assign(f, { stage: 'Untouched', firstContactAt: null });
   return f;
 }
 
@@ -508,6 +510,12 @@ r.post('/bulk', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => 
 }));
 
 /* ---------------- one lead ---------------- */
+
+r.get('/:id/queries/:queryId/attachment', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
+  const lead = await leadFor(req, req.params.id);
+  const query = await LeadActivity.findOne({ _id: req.params.queryId, lead: lead._id, type: 'note', 'meta.event': 'studentQuery' });
+  sendUpload(res, query?.meta?.attachment);
+}));
 
 r.get('/:id', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
   const lead = await Lead.findOne({ _id: req.params.id, ...scope(req) }).populate('owner', OWNER_SEL).populate('createdBy', 'name').lean<AnyDoc>();

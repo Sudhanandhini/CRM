@@ -13,6 +13,7 @@ import { captureLead, logActivity } from './utils/leads.js';
 // Demo data for the Lead Manager. WARNING: wipes these collections first - run only on a test database.
 const day = (offset: number) => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); d.setUTCDate(d.getUTCDate() + offset); return d; };
 
+if (process.env.NODE_ENV === 'production') throw new Error('Demo seeding is disabled in production');
 await connectDB();
 await Promise.all([User, Settings, Notification, Lead, LeadActivity, LeadView, LeadConfig, Application, Folder, DocFile, DocTemplate].map((m) => (m as any).collection.deleteMany({})));
 

@@ -172,7 +172,11 @@ export default function LeadManager() {
   // Debounce the search box
   useEffect(() => { const t = setTimeout(() => setFilters((f) => (f.q === qText ? f : { ...f, q: qText })), 300); return () => clearTimeout(t); }, [qText]);
 
-  const params = useMemo(() => ({ ...Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && k !== 'range')), page: 1, limit, sort: sort.key, dir: sort.dir }), [filters, limit, sort]);
+  const query = useMemo(() => ({
+    ...Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && k !== 'range')),
+    ...(viewId === 'untouched' && filters.stage === 'Untouched' && { untouched: 'true' }),
+  }), [filters, viewId]);
+  const params = useMemo(() => ({ ...query, page: 1, limit, sort: sort.key, dir: sort.dir }), [query, limit, sort]);
   const { data, loading, error, reload } = useFetch<{ items: any[]; total: number; syncedAt: string }>('/leads', params);
   const views = useFetch<any[]>('/leads/views');
   useEffect(() => { setSelected(new Set()); setMore({ page: 1, items: [] }); }, [data]);
@@ -203,7 +207,10 @@ export default function LeadManager() {
     };
   }, []);
 
-  const setFilter = (k: string, v: string) => setFilters({ ...filters, [k]: v });
+  const setFilter = (k: string, v: string) => {
+    if (k === 'stage' && viewId === 'untouched' && v !== 'Untouched') setViewId('');
+    setFilters({ ...filters, [k]: v });
+  };
   // Date range counts once; search is shown separately
   const activeCount = Object.entries(filters).filter(([k, v]) => v && !['q', 'range', 'from', 'to'].includes(k)).length + (filters.from || filters.to ? 1 : 0);
   const advActive = Object.entries(filters).filter(([k, v]) => v && k !== 'q' && !QUICK.includes(k)).length;
@@ -228,6 +235,10 @@ export default function LeadManager() {
   const sortBy = (key?: string) => { if (!key) return; setSort((st) => ({ key, dir: st.key === key && st.dir === 'desc' ? 'asc' : 'desc' })); };
   const applyView = (id: string) => {
     setViewId(id);
+    if (id === 'untouched') {
+      setFilters({ ...filters, stage: 'Untouched' });
+      return;
+    }
     const v = views.data?.find((x) => x._id === id);
     if (!v) { setFilters(BLANK_FILTERS); setQText(''); return; }
     const f = { ...BLANK_FILTERS };
@@ -265,7 +276,7 @@ export default function LeadManager() {
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {manager && <button type="button" className={iconBtn} onClick={() => download('/leads/export', Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && k !== 'range')), 'leads').catch(errMsg)} aria-label="Download Excel" title="Download Excel"><Download size={16} /><span className="hidden sm:inline">Export</span></button>}
+          {manager && <button type="button" className={iconBtn} onClick={() => download('/leads/export', query, 'leads').catch(errMsg)} aria-label="Download Excel" title="Download Excel"><Download size={16} /><span className="hidden sm:inline">Export</span></button>}
           {manager && <DeletedItems base="/leads" title="Deleted leads" onRestored={reload} name={(l) => l.name}
             label={(l) => <><p className="font-medium">{l.name}</p><p className="text-xs text-ink-faint">{l.phone} {l.source} {l.owner?.name ? `| ${l.owner.name}` : ''}</p></>} />}
           <div className="flex rounded-md bg-primary text-white">
@@ -293,6 +304,7 @@ export default function LeadManager() {
               <Bookmark size={14} className="text-ink-soft" />
               <select aria-label="Saved view" value={viewId} onChange={(e) => applyView(e.target.value)} className="min-w-0 w-full md:max-w-[150px] cursor-pointer bg-transparent py-2 pr-1 text-[14px] focus:outline-none">
                 <option value="">{manager ? 'All leads' : 'My leads'}</option>
+                <option value="untouched">Untouched</option>
                 {(views.data || []).map((v) => <option key={v._id} value={v._id}>{v.name}{v.shared ? ' (shared)' : ''}</option>)}
               </select>
             </label>
@@ -431,7 +443,7 @@ export default function LeadManager() {
 
       {/* Advanced filter */}
       <Modal open={!!draft} onClose={() => setDraft(null)} title="Advanced filter" wide
-        footer={<><Button variant="ghost" onClick={() => setDraft({ ...BLANK_FILTERS, q: filters.q })}>Clear all</Button><Button onClick={() => { setFilters(draft!); setDraft(null); }}>Apply filters</Button></>}>
+        footer={<><Button variant="ghost" onClick={() => setDraft({ ...BLANK_FILTERS, q: filters.q })}>Clear all</Button><Button onClick={() => { if (!draft?.stage && viewId === 'untouched') setViewId(''); setFilters(draft!); setDraft(null); }}>Apply filters</Button></>}>
         {draft && (
           <div className="grid gap-4 sm:grid-cols-3">
             {[['course', 'Course'], ['country', 'Country'], ['state', 'State']].map(([k, label]) => (

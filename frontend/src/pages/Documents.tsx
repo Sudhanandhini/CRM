@@ -1,8 +1,9 @@
+import { PrivateFile } from '../components/PrivateFile';
 import { useSectionTab } from '../components/sectionTabs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Folder as FolderIcon, FolderPlus, FileText, Upload, Send, Trash2, ChevronRight, Plus, PencilLine, Search, Eye, Copy } from 'lucide-react';
-import api, { fileUrl } from '../api';
+import api from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useFetch, Card, Button, Modal, Field, Input, Textarea, Loading, Empty, FilePicker, fmtDate, toast, errMsg } from '../components/ui';
 import { DeletedItems } from '../components/listTools';
@@ -133,7 +134,7 @@ function Folders() {
                   {documents.map((f) => (
                     <li key={f._id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
                       <FileText size={17} className="shrink-0 text-primary-400" />
-                      <a href={fileUrl(f.path)} target="_blank" rel="noreferrer" className="min-w-0 flex-1 basis-[75%] font-medium text-blue-700 md:basis-0 hover:underline">{f.name}</a>
+                      <PrivateFile url={"/documents/files/" + f._id + "/download"} name={f.name} className="min-w-0 flex-1 basis-[75%] font-medium text-blue-700 md:basis-0 hover:underline">{f.name}</PrivateFile>
                       <span className="text-xs text-ink-faint">{size(f.size)} · {f.source === 'applicant' ? 'From applicant' : f.source === 'template' ? 'Generated' : f.uploadedBy?.name} · {fmtDate(f.createdAt)}</span>
                       <Button size="sm" variant="ghost" onClick={() => setEmailOf(f)}><Send size={13} />Email to lead</Button>
                       {(admin || String(f.uploadedBy?._id) === String(user._id)) && <button onClick={() => removeFile(f)} className="p-1 text-ink-faint hover:text-red-700" aria-label={`Delete ${f.name}`}><Trash2 size={14} /></button>}

@@ -5,12 +5,16 @@ import { Button, Field, Input } from '../components/ui';
 import DeveloperCredit from '../components/DeveloperCredit';
 import { Wordmark } from '../components/Layout';
 
-const DEMO = [
-  ['Super Admin', 'admin@vidyqora.edu', 'Admin@123'],
-  ['Admission Manager', 'manager@vidyqora.edu', 'Manager@123'],
-  ['Counsellor', 'shalini@vidyqora.edu', 'Counsellor@123'],
-  ['Accounts', 'accounts@vidyqora.edu', 'Accounts@123'],
-];
+const localDemo = import.meta.env.DEV
+  && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+  && new URL(import.meta.env.VITE_API_URL || '/', window.location.origin).origin === window.location.origin;
+
+const demoAccounts = localDemo ? [
+  ['Super Admin', 'admin@vidyqora.edu', import.meta.env.VITE_DEMO_ADMIN_PASSWORD],
+  ['Admission Manager', 'manager@vidyqora.edu', import.meta.env.VITE_DEMO_MANAGER_PASSWORD],
+  ['Counsellor', 'shalini@vidyqora.edu', import.meta.env.VITE_DEMO_COUNSELLOR_PASSWORD],
+  ['Accounts', 'accounts@vidyqora.edu', import.meta.env.VITE_DEMO_ACCOUNTS_PASSWORD],
+] : [];
 
 export default function Login() {
   const { login } = useAuthState();
@@ -60,15 +64,19 @@ export default function Login() {
             {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{error}</p>}
             <Button type="submit" loading={busy} className="w-full py-2.5">Sign in</Button>
           </form>
-          <div className="mt-8 border-t border-primary-100 pt-5">
-            <p className="text-[13px] text-ink-soft">Demo accounts (after running the seed script)</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {DEMO.map(([l, email, password]) => (
-                <button key={l} type="button" onClick={() => setForm({ email, password })}
-                  className="rounded-md bg-sand-50 px-3 py-1.5 text-[13px] font-medium text-primary ring-1 ring-sand-200 hover:bg-sand-100">{l}</button>
-              ))}
-            </div>
-          </div>
+          {localDemo && (
+            <section aria-label="Local demo accounts" className="mt-6 border-t border-slate-200 pt-4">
+              <p className="mb-3 text-sm font-medium text-ink-soft">Demo accounts · Local development</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {demoAccounts.map(([role, email, password]) => (
+                  <Button key={role} type="button" variant="secondary" disabled={busy}
+                    onClick={() => { setError(''); setForm({ email, password: password || '' }); }}>
+                    {role}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          )}
           <DeveloperCredit className="mt-8 rounded-lg lg:hidden" />
         </div>
       </div>

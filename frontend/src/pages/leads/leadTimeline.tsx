@@ -1,3 +1,4 @@
+import { PrivateFile } from '../../components/PrivateFile';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -5,7 +6,7 @@ import {
   CalendarClock, PencilLine, FileText, CreditCard, FolderUp, CheckCircle2,
 } from 'lucide-react';
 import { Button } from '../../components/ui';
-import { fileUrl } from '../../api';
+
 
 /* ---------- what each activity means on the timeline ---------- */
 
@@ -40,7 +41,7 @@ function sentence(a: any, lead: any): ReactNode {
   const name = lead.name;
   const m = a.meta || {};
   if (m.event === 'studentQuery') return <>{name} submitted a {m.category ? <><B>{m.group} · {m.category}</B> </> : null}query from the student portal{m.form && <> for <B>{m.form}</B></>}. <G>{a.body}</G>
-    {m.attachment && <> Attachment: <a className="text-blue-600 underline" href={fileUrl(m.attachment.path)} target="_blank" rel="noreferrer">{m.attachment.name}</a></>}</>;
+    {m.attachment && <> Attachment: <PrivateFile className="text-blue-600 underline" url={"/leads/" + lead._id + "/queries/" + a._id + "/attachment"} name={m.attachment.name}>{m.attachment.name}</PrivateFile></>}</>;
   if (m.event === 'login') return <>{name} signed in to the student portal at <B>{dt(a.createdAt)}</B>{m.sourceIp && <> from IP address <B>{String(m.sourceIp).replace(/^::ffff:/, '')}</B></>}.</>;
   if (m.event === 'credentialLink') return <>{name} used the login link in the credential email sent to <B>{m.to}</B>.</>;
   if (m.event === 'studentProfile') return <ProfileUpdate name={name} meta={m}/>;

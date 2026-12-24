@@ -12,6 +12,9 @@ build/
 !.env.example
 
 # User uploads (backend file storage)
+backend/backups/
+backend/.backup-key
+*.vqbackup
 backend/uploads/*
 !backend/uploads/.gitkeep
 

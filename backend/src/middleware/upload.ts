@@ -1,3 +1,5 @@
+import type { Response } from 'express';
+import { HttpError } from './auth.js';
 import multer from 'multer';
 import path from 'path';
 import crypto from 'crypto';
@@ -26,3 +28,14 @@ export const upload = multer({
 });
 
 export const toFiles = (files: Express.Multer.File[] = []) => files.map((f) => ({ name: f.originalname, path: `/uploads/${f.filename}`, size: f.size }));
+
+// Call only after authorising the owning record. Never serve a client-supplied path.
+export function sendUpload(res: Response, file?: { path: string; name: string }) {
+  const match = /^\/uploads\/([a-f0-9]{24}\.[a-z0-9]+)$/.exec(file?.path || '');
+  if (!file || !match || !ALLOWED.includes(path.extname(match[1]))) throw new HttpError(404, 'File not found');
+  res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'same-origin' });
+  res.download(match[1], path.basename(file.name), { root: UPLOAD_DIR, cacheControl: false }, err => {
+    if (err && !res.headersSent) res.status(404).json({ message: 'File not found' });
+  });
+}

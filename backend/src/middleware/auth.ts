@@ -18,15 +18,30 @@ export class HttpError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
+export function staffPassword(value: unknown): string {
+  if (typeof value !== 'string' || Array.from(value.trim()).length < 15 || Buffer.byteLength(value) > 72)
+    throw new HttpError(400, 'Use a password of at least 15 characters and at most 72 UTF-8 bytes.');
+  return value;
+}
+
+export const cookieOptions = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict' as const, path: '/api' };
+export const sessionCookie = 'vq_staff';
+
 export const protect = ah(async (req, _res, next) => {
   const h = req.headers.authorization || '';
-  const token = h.startsWith('Bearer ') ? h.slice(7) : null;
+  // Custom header forces a browser preflight before cookie-authenticated cross-origin requests.
+  const cookie = req.get('X-CRM-Request') === '1'
+    ? req.headers.cookie?.split(/;\s*/).find(c => c.startsWith(sessionCookie + '='))?.slice(sessionCookie.length + 1)
+    : undefined;
+  const token = h.startsWith('Bearer ') ? h.slice(7) : cookie;
   if (!token) throw new HttpError(401, 'Sign in to continue');
-  let payload: { id: string };
-  try { payload = jwt.verify(token, secret()) as { id: string }; }
+  let payload: { id: string; version: string };
+  try { payload = jwt.verify(token, secret(), { algorithms: ['HS256'], audience: 'crm-staff' }) as typeof payload; }
   catch { throw new HttpError(401, 'Session expired. Sign in again'); }
-  const user = await User.findById(payload.id).lean<AuthUser>();
+  const user = await User.findById(payload.id).select('+sessionVersion').lean<AuthUser>();
   if (!user || !user.active) throw new HttpError(401, 'Account not active');
+  if (payload.version !== (user.sessionVersion || '0')) throw new HttpError(401, 'Sign in again');
+  delete user.sessionVersion;
   req.user = user;
   next();
 });
@@ -43,5 +58,5 @@ export const grant = (section: string) => ah(async (req, _res, next) => {
   next();
 });
 
-export const signToken = (id: unknown) =>
-  jwt.sign({ id: String(id) }, secret(), { expiresIn: (process.env.JWT_EXPIRES || '7d') as jwt.SignOptions['expiresIn'] });
+export const signToken = (id: unknown, version = '0') =>
+  jwt.sign({ id: String(id), version }, secret(), { algorithm: 'HS256', audience: 'crm-staff', expiresIn: (process.env.JWT_EXPIRES || '8h') as jwt.SignOptions['expiresIn'] });

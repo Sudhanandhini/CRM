@@ -44,7 +44,7 @@ export default function Profile() {
         <Card title="Change password">
           <form onSubmit={change} className="space-y-4">
             <Field label="Current password"><Input type="password" required value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} /></Field>
-            <Field label="New password" hint="At least 6 characters"><Input type="password" required minLength={6} value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} /></Field>
+            <Field label="New password" hint="At least 15 characters, up to 72 UTF-8 bytes. Other sessions will be signed out."><Input type="password" required autoComplete="new-password" minLength={15} value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} /></Field>
             <Field label="Confirm new password"><Input type="password" required value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></Field>
             <Button type="submit" loading={busy === 'w'}>Change password</Button>
           </form>
