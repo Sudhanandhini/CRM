@@ -16,7 +16,7 @@ export function sectionTabs(path: string, user: User): SectionTab[] {
       break;
     case '/formdesk':
       tabs.push(['submitted', 'Submitted'], ['correction', 'Correction asked'], ['approved', 'Approved'],
-        ['rejected', 'Rejected'], ['draft', 'Drafts'], ['all', 'All applications']);
+        ['rejected', 'Rejected'], ['all', 'All applications']);
       if (user.access?.includes('formdesk') ? user.access.includes('leads') : manager) tabs.push(['settings', 'Form and fees']);
       break;
     case '/documents':

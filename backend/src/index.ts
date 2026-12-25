@@ -9,6 +9,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { connectDB } from './config/db.js';
 import { backfillLeadNumbers } from './models/Lead.js';
+import { migrateConfirmedApplications } from './utils/applications.js';
 import { protect, grant } from './middleware/auth.js';
 import { notFound, errorHandler } from './middleware/error.js';
 import { startLeadScheduler } from './utils/leads.js';
@@ -86,6 +87,7 @@ app.use(errorHandler);
 const PORT = process.env.PORT || 5000;
 connectDB()
   .then(backfillLeadNumbers)
+  .then(migrateConfirmedApplications)
   .then(() => {
     app.listen(PORT, () => console.log(`Vidyqora Lead Manager API on :${PORT}`));
     startLeadScheduler();

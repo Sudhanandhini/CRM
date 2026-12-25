@@ -75,6 +75,12 @@ export async function logActivity(lead: AnyDoc, type: string, title: string, ext
   return a;
 }
 
+/** Closing a lead cancels its open follow-ups. */
+export async function cancelFollowUps(lead: unknown) {
+  await LeadActivity.updateMany({ lead, type: 'followup', doneAt: null }, { doneAt: new Date(), outcome: 'Cancelled (lead closed)' });
+  await Lead.updateOne({ _id: lead }, { nextFollowUp: null });
+}
+
 /* ---------- round-robin assignment ---------- */
 
 /**
@@ -148,12 +154,15 @@ export async function captureLead(input: AnyDoc, { by, owner, notify = true, wel
   if (data.email) or.push({ email: data.email });
   const existing = await Lead.findOne({ $or: or }).sort({ createdAt: 1 });
   if (existing) {
+    // Compare before blanks are filled below.
+    const matched = [...(key && existing.phoneKey === key ? ['mobile'] : []), ...(data.email && existing.email === data.email ? ['email'] : [])];
+    existing.repeatMatches = [...new Set([...(existing.repeatMatches || []), ...matched])];
     // Fill blanks only; never overwrite what the counsellor already has.
     for (const [k, v] of Object.entries(data)) if (!existing[k] || existing[k] === 'Applicant') existing[k] = v;
     existing.enquiries = (existing.enquiries || 1) + 1;
     existing.lastEnquiryAt = new Date();
     await existing.save();
-    await logActivity(existing, 'reenquiry', `Enquired again via ${data.source || 'Direct'}`, { user: by, body: [data.campaign, data.course, data.remark].filter(Boolean).join(' | ') || undefined });
+    await logActivity(existing, 'reenquiry', `Enquired again via ${data.source || 'Direct'}`, { user: by, body: [data.campaign, data.course, data.remark].filter(Boolean).join(' | ') || undefined, meta: { matched } });
     if (existing.owner && notify) await notifyUsers([existing.owner], { title: `Re-enquiry: ${existing.name}`, body: `Came again via ${data.source || 'Direct'}`, link: `/leads/${existing._id}` });
     if (portal) await (await import('./student.js')).registerStudent(existing, data);
     return { lead: existing, duplicate: true };
@@ -188,6 +197,19 @@ export function istDay(d = new Date()) {
   local.setUTCHours(0, 0, 0, 0);
   const start = new Date(local.getTime() - IST);
   return { start, end: new Date(start.getTime() + 864e5 - 1) };
+}
+
+/** The India-time day of a date sent in a filter. */
+export function filterDay(value: unknown) {
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) throw Object.assign(new Error('Enter a valid date.'), { status: 400 });
+  return istDay(date);
+}
+
+/** Mongo range for whole India days between two filter dates; null when neither is set. */
+export function filterRange(from: unknown, to: unknown): AnyDoc | null {
+  if (!from && !to) return null;
+  return { ...(from ? { $gte: filterDay(from).start } : {}), ...(to ? { $lte: filterDay(to).end } : {}) };
 }
 
 /* ---------- scheduler: follow-up reminders and untouched-lead escalation ---------- */

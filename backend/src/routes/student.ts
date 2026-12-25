@@ -134,8 +134,11 @@ r.post('/queries', limit(10), (req, res, next) => queryUpload(req, res, (e: any)
 
 r.get('/communications', ah(async (req, res) => {
   const { lead } = res.locals;
-  const filter: Record<string, unknown> = { lead: lead._id, type: { $in: ['email', 'sms'] },
-    'meta.event': { $ne: 'credentialLink' }, 'meta.status': { $nin: process.env.NODE_ENV === 'production' ? ['failed', 'draft', 'preview'] : ['failed', 'draft'] } };
+  const filter: Record<string, unknown> = { lead: lead._id, $or: [
+    { type: { $in: ['email', 'sms'] }, 'meta.event': { $ne: 'credentialLink' },
+      'meta.status': { $nin: process.env.NODE_ENV === 'production' ? ['failed', 'draft', 'preview'] : ['failed', 'draft'] } },
+    ...(lead.application ? [{ type: 'application', 'meta.event': 'applicationCorrection', 'meta.application': lead.application }] : []),
+  ] };
   const year = Number(req.query.year); const month = Number(req.query.month);
   if (year >= 2000 && year <= 2100) {
     const from = month >= 1 && month <= 12 ? new Date(year, month - 1, 1) : new Date(year, 0, 1);
@@ -153,15 +156,22 @@ r.post('/logout', ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
+r.get('/application-review', ah(async (_req, res) => {
+  const { lead } = res.locals;
+  const review = lead.application && await Application.findOne({ _id: lead.application, lead: lead._id })
+    .select('status reviewRemarks reviewedAt').lean();
+  res.json(review || null);
+}));
+
 r.get('/me', ah(async (_req, res) => {
   const { s, lead } = res.locals;
   const saved = lead.application && await Application.findById(lead.application)
-    .select('applicationNo status awaitingPayment submittedAt course fee payment.status payment.receiptNo payment.paidAt answers documents.label phone email');
+    .select('applicationNo status reviewRemarks reviewedAt awaitingPayment submittedAt course fee payment.status payment.receiptNo payment.paidAt answers documents.label phone email');
   let app: Record<string, unknown> | null = null;
   if (saved) {
     const cfg = await LeadConfig.getMain();
     const { applicationNo, status, awaitingPayment, submittedAt, course, fee, payment, _id } = saved;
-    app = { _id, applicationNo, status, awaitingPayment, submittedAt, course, fee, payment,
+    app = { _id, applicationNo, status, reviewRemarks: saved.reviewRemarks, reviewedAt: saved.reviewedAt, awaitingPayment, submittedAt, course, fee, payment,
       progress: applicationProgress(saved, cfg.formFields, cfg.requiredDocs).sections };
   }
   const queries = await studentQueries(lead._id);

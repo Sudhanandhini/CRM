@@ -13,7 +13,7 @@ import { upload } from '../middleware/upload.js';
 import { trashRoutes } from '../utils/trashRoutes.js';
 import { sendEmail, sendSms, emailEnabled } from '../utils/notify.js';
 import { sendExcel, fmtDate } from '../utils/excel.js';
-import { activeLeadLookup, captureLead, assignLead, nextOwner, tellOwner, logActivity, pickLead, mapPayload, fieldFor, istDay, newApiKey, hashKey, appUrl } from '../utils/leads.js';
+import { activeLeadLookup, captureLead, assignLead, nextOwner, tellOwner, logActivity, pickLead, mapPayload, fieldFor, istDay, filterDay, filterRange, cancelFollowUps, newApiKey, hashKey, appUrl } from '../utils/leads.js';
 import Student from '../models/Student.js';
 import { matches } from '../utils/student.js';
 import { openApplicationFor } from '../utils/applications.js';
@@ -203,31 +203,42 @@ r.get('/', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
 r.get('/duplicates', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
   const access = scope(req);
   const page = Math.max(1, Math.min(1000000, Math.floor(Number(req.query.page) || 1)));
-  const limit = 20;
+  const limit = Math.max(1, Math.min(100, Math.floor(Number(req.query.limit) || 10)));
   const kind = String(req.query.kind || '');
   const q = String(req.query.q || '').trim().slice(0, 120);
   const search = new RegExp(esc(q), 'i');
-  // Scope before grouping. A search hit keeps the entire visible group for comparison.
+  // Merged repeat enquiries leave one lead, so its mobile / email group is kept when that contact matched.
+  const matchedOn = (contact: string) => ({ $in: [contact, { $ifNull: ['$repeatMatches', []] }] });
+  const latest = { $ifNull: ['$lastEnquiryAt', '$createdAt'] };
+  const inDates = [
+    ...(req.query.from ? [{ $gte: [latest, filterDay(req.query.from).start] }] : []),
+    ...(req.query.to ? [{ $lte: [latest, filterDay(req.query.to).end] }] : []),
+  ];
+  // Scope before grouping. A search or date hit keeps the entire visible group for comparison.
+  // "All groups" shows a repeat lead once, not again under its mobile and email.
+  const distinct = { $or: [{ 'ids.1': { $exists: true } }, { '_id.kind': 'repeat' }] };
   const [result] = await Lead.aggregate([
     { $match: access },
     { $project: {
       keys: [
-        { kind: 'mobile', value: '$phoneKey' },
-        { kind: 'email', value: '$email' },
-        { kind: 'repeat', value: { $cond: [{ $gt: ['$enquiries', 1] }, '$leadNo', null] } },
+        { kind: 'mobile', value: '$phoneKey', matched: matchedOn('mobile') },
+        { kind: 'email', value: '$email', matched: matchedOn('email') },
+        { kind: 'repeat', value: { $cond: [{ $gt: ['$enquiries', 1] }, '$leadNo', null] }, matched: { $literal: true } },
       ],
-      latest: { $ifNull: ['$lastEnquiryAt', '$createdAt'] },
+      latest, dated: { $and: inDates },
       hit: q ? { $or: ['name', 'leadNo', 'phone', 'phoneKey', 'email'].map(field =>
         ({ $regexMatch: { input: { $ifNull: ['$' + field, ''] }, regex: search } })) } : { $literal: true },
     } },
     { $unwind: '$keys' },
     { $match: { 'keys.value': { $gt: '' } } },
-    { $group: { _id: '$keys', ids: { $push: '$_id' }, latest: { $max: '$latest' }, hit: { $max: '$hit' } } },
-    { $match: { hit: true, $or: [{ 'ids.1': { $exists: true } }, { '_id.kind': 'repeat' }] } },
+    { $group: { _id: { kind: '$keys.kind', value: '$keys.value' }, ids: { $push: '$_id' }, matched: { $max: '$keys.matched' },
+      latest: { $max: '$latest' }, hit: { $max: '$hit' }, dated: { $max: '$dated' } } },
+    { $match: { hit: true, dated: true, $or: [{ 'ids.1': { $exists: true } }, { matched: true }] } },
     { $facet: {
       counts: [{ $group: { _id: '$_id.kind', total: { $sum: 1 } } }],
+      all: [{ $match: distinct }, { $count: 'total' }],
       groups: [
-        { $match: ['mobile', 'email', 'repeat'].includes(kind) ? { '_id.kind': kind } : {} },
+        { $match: ['mobile', 'email', 'repeat'].includes(kind) ? { '_id.kind': kind } : distinct },
         { $sort: { latest: -1, _id: 1 } }, { $skip: (page - 1) * limit }, { $limit: limit },
       ],
     } },
@@ -238,13 +249,13 @@ r.get('/duplicates', allow('admin', 'manager', 'counsellor'), ah(async (req, res
   const byId = new Map(rows.map(row => [String(row._id), row]));
   const groups = await Promise.all(result.groups.map(async ({ _id, ids }) => {
     const leads = ids.map(id => byId.get(String(id))).filter(Boolean);
-    const history = _id.kind === 'repeat' && leads.length
-      ? await LeadActivity.find({ lead: leads[0]._id, type: 'reenquiry' })
+    const history = leads.length === 1
+      ? await LeadActivity.find({ lead: leads[0]._id, type: 'reenquiry', ...(_id.kind !== 'repeat' && { 'meta.matched': _id.kind }) })
         .select('title body createdAt').sort({ createdAt: -1 }).limit(3).lean()
       : [];
     return { ..._id, leads, history };
   }));
-  res.json({ counts: Object.fromEntries(result.counts.map(c => [c._id, c.total])), groups, limit });
+  res.json({ counts: Object.fromEntries(result.counts.map(c => [c._id, c.total])), all: result.all[0]?.total || 0, groups, limit });
 }));
 
 const EXPORT_COLUMNS = [
@@ -275,11 +286,19 @@ r.get('/pending', allow('admin', 'manager', 'counsellor'), ah(async (req, res) =
   const untouchedBefore = new Date(now.getTime() - (cfg.untouchedHours || 2) * 3600000);
   const idleBefore = new Date(now.getTime() - (cfg.noActivityDays || 5) * 864e5);
   const leadSel = 'leadNo name phone email source course stage subStage owner createdAt lastActivityAt nextFollowUp payment';
-  const idleFilter = { ...s, stage: { $nin: ['Closed', 'Submitted', 'Untouched'] },
-    $or: [{ lastActivityAt: { $lt: idleBefore } }, { lastActivityAt: null, createdAt: { $lt: idleBefore } }] };
+  // Each list is filtered by the date it shows: due, received, last activity or application submitted.
+  const range = filterRange(req.query.from, req.query.to);
+  // A contacted lead still at "Untouched" is no longer in the untouched list, so it can go idle too.
+  const idleFilter = { ...s, stage: { $nin: ['Closed', 'Submitted'] }, $nor: [{ stage: 'Untouched', firstContactAt: null }],
+    $or: [{ lastActivityAt: { $lt: idleBefore } }, { lastActivityAt: null, createdAt: { $lt: idleBefore } }],
+    ...(range && { $and: [{ $or: [{ lastActivityAt: range }, { lastActivityAt: null, createdAt: range }] }] }) };
+  const untouchedFilter = { stage: 'Untouched', firstContactAt: null, ...(range && { $and: [{ createdAt: range }] }) };
+  // Only submitted or approved applications can be paid; rejected ones and those sent back for correction cannot.
+  const payable = await Application.distinct('_id', { status: { $in: ['submitted', 'approved'] }, 'payment.status': 'pending', deletedAt: null, ...(range && { submittedAt: range }) });
+  const pendingFilter = { ...s, payment: 'pending', application: { $in: payable } };
   const followUps = async (dueAt: AnyDoc) => {
     const [result] = await LeadActivity.aggregate([
-      { $match: { type: 'followup', doneAt: null, dueAt } },
+      { $match: { type: 'followup', doneAt: null, dueAt, ...(range && { $and: [{ dueAt: range }] }) } },
       ...activeLeadLookup(s),
       { $facet: {
         rows: [{ $sort: { dueAt: 1, _id: 1 } }, { $limit: 100 }, { $project: { matchedLead: 0 } }],
@@ -291,13 +310,13 @@ r.get('/pending', allow('admin', 'manager', 'counsellor'), ah(async (req, res) =
   };
 
   const [untouched, dueToday, overdue, upcoming, idle, paymentPending] = await Promise.all([
-    Lead.find({ ...s, stage: 'Untouched', firstContactAt: null }).sort({ createdAt: 1 }).limit(100).populate('owner', 'name').select(leadSel).lean(),
-    followUps({ $gte: today.start, $lte: today.end }),
+    Lead.find({ ...s, ...untouchedFilter }).sort({ createdAt: 1 }).limit(100).populate('owner', 'name').select(leadSel).lean(),
+    followUps({ $gte: now, $lte: today.end }), // earlier today is already overdue
     followUps({ $lt: now }),
     followUps({ $gt: today.end }),
     Lead.find(idleFilter)
       .sort({ lastActivityAt: 1 }).limit(100).populate('owner', 'name').select(leadSel).lean(),
-    Lead.find({ ...s, payment: 'pending' }).sort({ updatedAt: -1 }).limit(100).populate('owner', 'name').select(leadSel).lean(),
+    Lead.find(pendingFilter).sort({ updatedAt: -1 }).limit(100).populate('owner', 'name').populate('application', 'submittedAt').select(leadSel + ' application').lean(),
   ]);
   // The next open task may be outside the first 100 results of a follow-up list.
   const nextTasks = await LeadActivity.aggregate([
@@ -310,19 +329,19 @@ r.get('/pending', allow('admin', 'manager', 'counsellor'), ah(async (req, res) =
   const tasksByLead = new Map(nextTasks.map(t => [String(t._id), t]));
   const count = (f) => Lead.countDocuments(f);
   const counts = {
-    untouched: await count({ ...s, stage: 'Untouched', firstContactAt: null }),
-    untouchedLate: await count({ ...s, stage: 'Untouched', firstContactAt: null, createdAt: { $lt: untouchedBefore } }),
+    untouched: await count({ ...s, ...untouchedFilter }),
+    untouchedLate: await count({ ...s, ...untouchedFilter, createdAt: { $lt: untouchedBefore } }),
     dueToday: dueToday.total,
     overdue: overdue.total,
     upcoming: upcoming.total,
     idle: await count(idleFilter),
-    paymentPending: await count({ ...s, payment: 'pending' }),
+    paymentPending: await count(pendingFilter),
   };
 
   // Backlog per owner, for managers
   let byOwner: AnyDoc[] = [];
   if (isManager(req)) {
-    const u = await Lead.aggregate([{ $match: { stage: 'Untouched', firstContactAt: null } }, { $group: { _id: '$owner', n: { $sum: 1 } } }]);
+    const u = await Lead.aggregate([{ $match: untouchedFilter }, { $group: { _id: '$owner', n: { $sum: 1 } } }]);
     // Overdue follow-ups per owner of the lead (the owner may have changed since it was scheduled)
     const o = overdue.owners;
     const ids = [...new Set([...u, ...o].map((x) => String(x._id)).filter((x) => x !== 'null'))];
@@ -498,6 +517,7 @@ r.post('/bulk', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => 
       Object.assign(l, { stage, subStage: subStage || 'NA', ...(remark && { remark }) });
       await l.save();
       await logActivity(l, 'stage', `Stage changed to ${stage} / ${subStage || 'NA'}`, { user: req.user._id, body: remark, meta: { from, to: `${stage} / ${subStage || 'NA'}` } });
+      if (stage === 'Closed') await cancelFollowUps(l._id);
     }
     return res.json({ updated: leads.length });
   }
@@ -525,7 +545,10 @@ r.get('/:id', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
     lead.application ? Application.findById(lead.application).select('applicationNo status awaitingPayment fee payment submittedAt course level documents createdAt').lean() : null,
   ]);
   const student = await Student.findOne({ lead: lead._id });
-  const portal = student && matches(student, lead) ? { emailVerified: student.emailVerified } : null;
+  const portal = student && matches(student, lead) ? {
+    emailVerified: student.emailVerified, alternate: student.alternate, qualification: student.qualification,
+    profileCompletedAt: student.profileCompletedAt,
+  } : null;
   // Preserve the full communication history when other timeline events fill the 500-row window.
   const communications = activities.length === 500
     ? await LeadActivity.find({ lead: lead._id, type: { $in: ['email', 'sms', 'whatsapp'] } })
@@ -573,10 +596,7 @@ r.put('/:id/stage', allow('admin', 'manager', 'counsellor'), ah(async (req, res)
   await lead.save();
   await logActivity(lead, 'stage', `Stage changed to ${lead.stage} / ${lead.subStage}`, { user: req.user._id, body: remark, meta: { from, to: `${lead.stage} / ${lead.subStage}` } });
   if (reassign) await assignLead(lead, owner, { by: req.user._id });
-  if (stage === 'Closed') {
-    // Closing a lead cancels its open follow-ups.
-    await LeadActivity.updateMany({ lead: lead._id, type: 'followup', doneAt: null }, { doneAt: new Date(), outcome: 'Cancelled (lead closed)' });
-  }
+  if (stage === 'Closed') await cancelFollowUps(lead._id);
   if (dueAt) await LeadActivity.create({ lead: lead._id, type: 'followup', title: followUpTitle || 'Call back', dueAt, meta: { endAt, timeZone }, user: req.user._id });
   await refreshNextFollowUp(lead._id);
   res.json(await Lead.findById(lead._id).populate('owner', OWNER_SEL));

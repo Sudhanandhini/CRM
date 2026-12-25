@@ -69,6 +69,20 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const [data, setData] = useState<any>(null);
+  const [utcDate, setUtcDate] = useState('');
+  const serverTime = data?.form?.serverTime;
+  useEffect(() => {
+    if (!serverTime) return;
+    const offset = Date.parse(serverTime) - Date.now();
+    let timer: number;
+    const update = () => {
+      const now = Date.now() + offset;
+      setUtcDate(new Date(now).toISOString().slice(0, 10));
+      timer = window.setTimeout(update, 86400000 - now % 86400000);
+    };
+    update();
+    return () => window.clearTimeout(timer);
+  }, [serverTime]);
   const [sent, setSent] = useState<any>(null); // the email already has an application: its link was emailed
   const [error, setError] = useState('');
   const [requestedStep, setStep] = useState(Number(sp.get('step')) || 0);
@@ -122,10 +136,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     return () => { active = false; };
   }, [linkToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fields: FormField[] = useMemo(() => {
-    const configured: FormField[] = data?.form.fields || [];
-    return data?.portal ? configured.map(f => ({ ...f, required: true })) : configured;
-  }, [data]);
+  const fields: FormField[] = data?.form.fields || [];
   const stepOf = (f: FormField) => f.step || f.section || 'Other details';
   const steps = useMemo(() => {
     const out: string[] = [];
@@ -148,11 +159,14 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     </Shell>
   );
   const editable = !app.awaitingPayment && ['draft', 'correction'].includes(app.status);
-  const paymentFirst = data.portal && app.status === 'draft' && app.fee > 0 && app.payment?.status !== 'paid';
   const has = (k: string) => fields.some((f) => f.key === k);
 
   // Reserved keys: phone is the applicant's mobile, email is fixed, first / middle / last name make up the name.
-  const getV = (k: string) => (k === 'phone' ? base.phone : k === 'email' ? (token ? app.email : base.email) : answers[k]);
+  const getV = (k: string) => {
+    if (k === 'declarationDate' && editable) return utcDate || serverTime?.slice(0, 10);
+    return k === 'phone' ? base.phone : k === 'email' ? (token ? app.email : base.email) : answers[k];
+  };
+  const scoreLimit = getV('tenthScheme') === 'CGPA' ? 10 : 100;
   const setV = (k: string, v) => (k === 'phone' ? setBase({ ...base, phone: v }) : k === 'email' ? (!token && setBase({ ...base, email: v })) : setAnswers({ ...answers, [k]: v }));
   const shown = (f: FormField) => !f.showIfKey || String(getV(f.showIfKey) ?? '') === (f.showIfValue ?? '');
   const fullName = () => {
@@ -224,7 +238,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
       const target = await draftUrl();
       const result = (await api.post(`${target}/submit`, { consent })).data;
       load(result);
-      toast(result.application.awaitingPayment ? 'Complete payment to submit your application' : 'Application submitted');
+      toast('Application submitted');
       window.scrollTo(0, 0);
     } catch (e) { errMsg(e); } finally { setBusy(''); }
   };
@@ -263,20 +277,20 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
             <CheckCircle2 className="mt-1 shrink-0 text-emerald-600" />
             <div>
               <h1 className="text-[24px] font-semibold">Application {app.applicationNo}</h1>
-              <p className="text-ink-soft">{app.name} · {[app.level, app.course].filter(Boolean).join(' ')} · {app.awaitingPayment ? 'Payment required to submit' : 'submitted ' + fmtDateTime(app.submittedAt)}</p>
+              <p className="text-ink-soft">{app.name} · {[app.level, app.course].filter(Boolean).join(' ')} · {'submitted ' + fmtDateTime(app.submittedAt)}</p>
             </div>
           </div>
           <div className="mt-6 grid gap-3 sm:grid-cols-2">
             <div className="rounded-md border border-primary-100 p-4">
               <p className="text-sm text-ink-soft">Application status</p>
-              <p className="mt-1 text-lg font-semibold text-primary">{app.awaitingPayment ? 'Awaiting payment' : { submitted: 'Under review', approved: 'Approved', rejected: 'Not approved' }[app.status] || app.status}</p>
+              <p className="mt-1 text-lg font-semibold text-primary">{{ submitted: 'Under review', approved: 'Approved', rejected: 'Not approved' }[app.status] || app.status}</p>
               {app.reviewRemarks && <p className="mt-1 text-sm text-ink-soft">{app.reviewRemarks}</p>}
             </div>
             <div className="rounded-md border border-primary-100 p-4">
               <p className="text-sm text-ink-soft">Application fee</p>
               <p className="mt-1 text-lg font-semibold text-primary">{app.fee > 0 ? inr(app.fee) : 'No fee'}{paid && <span className="ml-2 text-sm font-medium text-emerald-700">Paid</span>}</p>
-              {app.fee > 0 && !paid && form.payment.gateway !== 'none' && <Button className="mt-3" onClick={pay} loading={busy === 'pay'}>Pay {inr(app.fee)} online</Button>}
-              {app.fee > 0 && !paid && form.payment.gateway === 'none' && <p className="mt-2 text-sm text-ink-soft">Online payment is not available yet. Please pay at the admissions office.</p>}
+              {app.status !== 'rejected' && app.fee > 0 && !paid && form.payment.gateway !== 'none' && <Button className="mt-3" onClick={pay} loading={busy === 'pay'}>Pay {inr(app.fee)} online</Button>}
+              {app.status !== 'rejected' && app.fee > 0 && !paid && form.payment.gateway === 'none' && <p className="mt-2 text-sm text-ink-soft">Online payment is not available yet. Please pay at the admissions office.</p>}
             </div>
           </div>
           {paid && (
@@ -323,9 +337,11 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     </div>
   );
 
+  const showError = (key: string) => editable && (checkedStep === step || step === last ||
+    touched.has(key) || (['dob', 'tenthScore'].includes(key) && !!getV(key)));
   const feedback = (key: string, child: ReactNode, fileLabel?: string) => {
     const problem = editable && ((fileLabel && uploadError?.label === fileLabel && uploadError.message)
-      || ((checkedStep === step || step === last || touched.has(key)) && errors[step]?.get(key)));
+      || (showError(key) && errors[step]?.get(key)));
     return <div data-invalid={problem ? 'true' : undefined}
       onBlur={event => {
         // Keep the action button in place between pointer down and click.
@@ -344,9 +360,17 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     const v = getV(f.key) ?? '';
     const set = (x) => setV(f.key, x);
     const locked = (f.key === 'email' && !!(token || portal)) || (f.key === 'phone' && data.portal);
-    const invalid = (checkedStep === step || step === last || touched.has(f.key)) && errors[step]?.has(f.key);
+    const invalid = showError(f.key) && errors[step]?.has(f.key);
     const common = { 'aria-invalid': !!invalid, 'aria-describedby': invalid ? 'error-' + f.key : undefined, required: f.required, placeholder: f.placeholder, 'aria-label': f.label, disabled: locked, title: locked ? 'Contact the office to change verified details' : undefined };
+    if (f.key === 'declarationDate') return <>
+      <Input {...common} type="date" readOnly value={v} className="!bg-slate-50" />
+      <span className="mt-1 block text-xs text-ink-soft">{editable ? 'Automatically recorded on submission (UTC)' : 'Recorded in UTC'}</span>
+    </>;
+    if (f.key === 'tenthScore') return <Input {...common} inputMode="decimal" value={v}
+      placeholder={`0 to ${scoreLimit}`} onChange={e => set(e.target.value)} />;
     switch (f.type) {
+      case 'date': return <Input {...common} type="date" max={f.key === 'dob' ? form.latestBirthDate : undefined}
+        value={v} onChange={e => set(e.target.value)} />;
       case 'textarea': return <Textarea rows={3} {...common} value={v} onChange={(e) => set(e.target.value)} />;
       case 'select': return <Select {...common} value={v} placeholder={f.placeholder || 'Select an option'} onChange={(e) => set(e.target.value)} options={f.options || []} />;
       case 'radio': return (
@@ -362,7 +386,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
       case 'tel':
       case 'phone': return (
         <div className="flex">
-          {f.type === 'phone' && <span className="inline-flex items-center rounded-l-md border border-r-0 border-primary-100 bg-canvas px-3 text-[14px] text-ink-soft">+91</span>}
+          {f.type === 'phone' && <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-l-md border border-r-0 border-primary-100 bg-canvas px-3 text-[14px] text-ink-soft">+91</span>}
           <Input {...common} type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} placeholder="10 digits" value={v}
             onChange={e => set(e.target.value.replace(/\D/g, ''))} className={f.type === 'phone' ? 'rounded-l-none' : ''} />
         </div>
@@ -467,7 +491,9 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     if (!text && !f.required && !['phone', 'email'].includes(f.key)) return '';
     if (['phone', 'tel'].includes(f.type) || f.key === 'phone')
       return /^\d{10}$/.test(String(value ?? '')) ? '' : 'Enter exactly 10 digits.';
-    if (!text) return 'This field is required.';
+    if (!text) return f.key === 'dob' ? 'Enter your date of birth.' : 'This field is required.';
+    if (f.key === 'tenthScore' && (!/^\d+(\.\d+)?$/.test(text) || Number(text) > scoreLimit))
+      return scoreLimit === 10 ? 'Enter a CGPA from 0 to 10.' : 'Enter a percentage from 0 to 100.';
     if (/^(first|middle|last|full|father|mother|guardian|applicant|parent|student|emergencyContact)?name$/i.test(f.key)) {
       if (text === '.' && ['middleName', 'lastName'].includes(f.key)) return '';
       if (!validName(text)) return nameError;
@@ -475,7 +501,13 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     if (['select', 'radio'].includes(f.type) && !f.options?.includes(value)) return 'Select a valid option.';
     if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return 'Enter a valid email address.';
     if (f.type === 'number' && !Number.isFinite(Number(text))) return 'Enter a number.';
-    if (f.type === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(Date.parse(text)))) return 'Enter a valid date.';
+    if (f.type === 'date') {
+      const date = new Date(text);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !(date.getUTCFullYear() > 0) || date.toISOString().slice(0, 10) !== text)
+        return f.key === 'dob' ? 'Enter a valid date of birth.' : 'Enter a valid date.';
+      if (f.key === 'dob' && text > form.latestBirthDate)
+        return 'You must be at least 10 years old to apply.';
+    }
     return '';
   };
   const errors = steps.map((name, i) => {
@@ -522,7 +554,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
     <Shell institution={form.institution} wide>
       {!editable && summary()}
       <h2 className={portal ? 'mt-4 text-xl font-semibold' : 'text-[26px] font-semibold text-ink-soft'}>{form.title}</h2>
-      {editable && data.portal && <p className="mt-2 text-sm text-ink-soft">Complete every visible field to unlock the next step. You can save a draft and return later.</p>}
+      {editable && data.portal && <p className="mt-2 text-sm text-ink-soft">Complete the fields marked with a red asterisk (*) to unlock the next step. You can save a draft and return later.</p>}
       {app.status === 'correction' && <p className="mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800"><b>Please correct your application:</b> {app.reviewRemarks}</p>}
       <div className="mt-4 space-y-3 [overflow-wrap:anywhere]">
         {steps.map((name, i) => (
@@ -549,11 +581,11 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
                     <input type="checkbox" required checked={consent} disabled={!!busy} onChange={e => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-primary" />
                     <span>I have reviewed my application and confirm that all details are correct. <strong>I understand that I cannot edit my answers or documents after submission.</strong></span>
                   </label>}
-                  {i === last && app.fee > 0 && <p className="mt-6 text-sm text-ink-soft">Application fee: <b>{inr(app.fee)}</b>, {paymentFirst ? 'payable before final submission. Your form will be locked when you continue.' : 'payable after you submit.'}</p>}
+                  {i === last && app.fee > 0 && app.payment?.status !== 'paid' && <p className="mt-6 text-sm text-ink-soft">Application fee: <b>{inr(app.fee)}</b>, payable after you submit.</p>}
                   <div className="mt-6 flex flex-col-reverse gap-2 border-t border-primary-50 pt-4 sm:flex-row sm:justify-end max-sm:[&>button]:min-h-11">
                     <Button type="button" variant="ghost" disabled={!!busy} onClick={() => save().then((ok) => ok && toast(portal ? 'Saved. Resume from All Application Forms.' : 'Saved. You can continue later from the same link'))} loading={busy === 'save'}>Save</Button>
                     {i < last ? <Button type="submit" disabled={!!busy} loading={busy === 'save'}>Save and continue</Button>
-                      : <Button type="submit" disabled={!!busy || !consent || incomplete >= 0} loading={busy === 'submit'}>{paymentFirst ? 'Submit and continue to payment' : 'Submit application'}</Button>}
+                      : <Button type="submit" disabled={!!busy || !consent || incomplete >= 0} loading={busy === 'submit'}>Submit application</Button>}
                   </div>
                 </>}
               </form>

@@ -3,13 +3,17 @@ import { Router } from 'express';
 import { ah, allow, protect, HttpError } from '../middleware/auth.js';
 import Lead, { LeadActivity } from '../models/Lead.js';
 import User from '../models/User.js';
+import Student from '../models/Student.js';
+import { matches, queryReplyMessage, verified } from '../utils/student.js';
+import { sendStudentEmail } from '../utils/notify.js';
+import { filterRange } from '../utils/leads.js';
 
 const router = Router();
-const pageSize = 20;
 
 // Student submissions are already stored as notes on the lead timeline.
 const inbox = ah(async (req, res) => {
   const page = Math.max(1, Math.min(1_000_000, Math.floor(Number(req.query.page) || 1)));
+  const pageSize = Math.max(1, Math.min(100, Math.floor(Number(req.query.limit) || 10)));
   const term = String(req.query.q || '').trim().slice(0, 150);
   const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
   const searchFields = ['body', 'meta.category', 'meta.group', 'meta.form', 'student.name', 'assignee.name',
@@ -18,8 +22,11 @@ const inbox = ah(async (req, res) => {
   const filter = status === 'pending' ? { 'meta.replies.0': { $exists: false } }
     : status === 'replied' ? { 'meta.replies.0': { $exists: true } }
     : status === 'unassigned' ? { assignee: null } : {};
+  // Whole days in India time, matching the lead filters.
+  const submitted = filterRange(req.query.from, req.query.to);
   const [result] = await LeadActivity.aggregate([
-    { $match: { type: 'note', 'meta.event': 'studentQuery', ...(req.query.group && { 'meta.group': String(req.query.group) }) } },
+    { $match: { type: 'note', 'meta.event': 'studentQuery', ...(req.query.group && { 'meta.group': String(req.query.group) }),
+      ...(submitted && { createdAt: submitted }) } },
     { $sort: { createdAt: -1, _id: -1 } },
     { $lookup: { from: Lead.collection.name, localField: 'lead', foreignField: '_id', as: 'student' } },
     { $unwind: '$student' },
@@ -54,14 +61,26 @@ router.post('/:id/replies', protect, allow('admin'), ah(async (req, res) => {
   if (!body || body.length > 2000) throw new HttpError(400, 'Enter a reply of up to 2,000 characters.');
   if (!/^[a-f\d]{24}$/i.test(req.params.id)) throw new HttpError(404, 'Query not found');
   const filter = { _id: req.params.id, type: 'note', 'meta.event': 'studentQuery' };
-  const query = await LeadActivity.findOne(filter).select('lead');
-  if (!query || !await Lead.findById(query.lead).select('_id')) throw new HttpError(404, 'Query not found');
+  const query = await LeadActivity.findOne(filter).select('lead meta.category');
+  const lead = query && await Lead.findById(query.lead).select('name email phone');
+  if (!query || !lead) throw new HttpError(404, 'Query not found');
   const reply = { body, author: req.user.name, user: req.user._id, createdAt: new Date() };
   const saved = await LeadActivity.updateOne({ ...filter, lead: query.lead }, {
     $push: { 'meta.replies': reply }, $set: { 'meta.lastReplyAt': reply.createdAt },
   });
   if (!saved.matchedCount) throw new HttpError(404, 'Query not found');
-  res.status(201).json({ ok: true });
+  // A failed notification must not prompt a second copy of the saved reply.
+  let emailSent = false;
+  try {
+    const student = await Student.findOne({ lead: lead._id }).select('email phone emailVerified');
+    if (student && verified(student) && matches(student, lead)) {
+      const mail = queryReplyMessage(lead.name, query.meta?.category || 'admissions');
+      emailSent = await sendStudentEmail(student.email, mail.title, mail.body);
+    }
+  } catch {
+    console.error('Could not send reply notification for query', query._id);
+  }
+  res.status(201).json({ ok: true, emailSent });
 }));
 
 export default router;

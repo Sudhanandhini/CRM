@@ -1,11 +1,12 @@
 import { PrivateFile } from '../components/PrivateFile';
+import { DocumentPreview, type PreviewFile } from '../components/DocumentPreview';
 import { useSectionTab } from '../components/sectionTabs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Folder as FolderIcon, FolderPlus, FileText, Upload, Send, Trash2, ChevronRight, Plus, PencilLine, Search, Eye, Copy } from 'lucide-react';
+import { Folder as FolderIcon, FolderPlus, FileText, Upload, Send, Trash2, ChevronRight, Plus, PencilLine, Search, Eye, Copy, RefreshCw, KeyRound } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../context/AuthContext';
-import { useFetch, Card, Button, Modal, Field, Input, Textarea, Loading, Empty, FilePicker, fmtDate, toast, errMsg } from '../components/ui';
+import { useFetch, usePaged, Pagination, Card, Button, Modal, Field, Input, Textarea, Loading, Empty, FilePicker, fmtDate, toast, errMsg } from '../components/ui';
 import { DeletedItems } from '../components/listTools';
 
 const size = (b?: number) => (!b ? '' : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
@@ -44,6 +45,9 @@ function Folders() {
   const { user } = useAuth();
   const admin = ['admin', 'manager'].includes(user.role);
   const [parent, setParent] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewFile | null>(null);
+  const [withFiles, setWithFiles] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [query, setQuery] = useState('');
   const { data, loading, error, reload } = useFetch<any>('/documents/folders', parent ? { parent } : {});
   const [files, setFiles] = useState<File[]>([]);
@@ -52,17 +56,30 @@ function Folders() {
   const [emailOf, setEmailOf] = useState<any>(null);
   const [busy, setBusy] = useState('');
   const canCreate = !!parent || admin;
+  useEffect(() => {
+    if (loading || busy || preview) return;
+    window.addEventListener('focus', reload);
+    return () => window.removeEventListener('focus', reload);
+  }, [reload, loading, busy, preview]);
 
   const navigate = (id: string | null) => {
     if (parent === id || busy) return;
     if (files.length && !window.confirm('Leave this folder and clear the files waiting to upload?')) return;
     setFiles([]);
+    setWithFiles(false);
+    setUploadOpen(false);
     setQuery('');
     setParent(id);
   };
   const term = query.trim().toLowerCase();
-  const folders = (data?.folders || []).filter(f => f.name.toLowerCase().includes(term));
+  const folders = (data?.folders || []).filter(f => (!withFiles || f.files > 0) &&
+    [f.name, f.student?.name, f.student?.phone, f.student?.leadNo].some(value => value?.toLowerCase().includes(term)))
+    .sort((a, b) => Number(!!b.files) - Number(!!a.files));
   const documents = (data?.files || []).filter(f => f.name.toLowerCase().includes(term));
+  const folderPages = usePaged<any>(folders);
+  const filePages = usePaged<any>(documents);
+  const totalFiles = folders.reduce((sum, f) => sum + f.files, documents.length);
+  const studentFolders = data?.folders.some(f => f.student);
   const upload = async () => {
     const fd = new FormData(); fd.append('folder', parent!); files.forEach((f) => fd.append('files', f));
     setBusy('up');
@@ -86,7 +103,7 @@ function Folders() {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <nav aria-label="Folder path" className="flex flex-wrap items-center gap-1 text-sm">
+        <nav aria-label="Folder path" className="flex flex-wrap items-center gap-1 text-sm [overflow-wrap:anywhere]">
           <button className={`rounded px-2 py-1 ${parent ? 'text-primary-500 hover:bg-primary-50' : 'font-semibold text-primary'}`} onClick={() => navigate(null)}>All folders</button>
           {(data?.path || []).map((p, i) => (
             <span key={p._id} className="flex items-center gap-1"><ChevronRight size={14} className="text-ink-faint" />
@@ -94,6 +111,7 @@ function Folders() {
           ))}
         </nav>
         <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" disabled={loading} onClick={reload} aria-label="Refresh documents" title="Refresh documents"><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/></Button>
           {admin && <DeletedItems base="/documents/files" title="Deleted files" onRestored={reload} label={(f) => <><p className="font-medium">{f.name}</p><p className="text-xs text-ink-faint">{f.folder?.name}</p></>} name={(f) => f.name} />}
           {canCreate && <Button variant="primary" onClick={() => setNewFolder('')}><FolderPlus size={15} />New folder</Button>}
         </div>
@@ -101,21 +119,28 @@ function Folders() {
       <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-primary-100 bg-white p-3">
         <div className="relative min-w-0 basis-full sm:flex-1">
           <Search size={16} className="absolute left-3 top-3 text-ink-soft"/>
-          <Input type="search" className="!pl-9" aria-label="Search this folder" placeholder={parent ? 'Find files or subfolders here' : 'Search folders'} value={query} onChange={e => setQuery(e.target.value)}/>
+          <Input type="search" className="!pl-9" aria-label="Search this folder" placeholder={studentFolders ? 'Name, lead number, mobile or file' : parent ? 'Find files or subfolders here' : 'Search folders'} value={query} onChange={e => setQuery(e.target.value)}/>
         </div>
-        {!loading && !error && <span aria-live="polite" className="text-sm text-ink-soft">{folders.length} {folders.length === 1 ? 'folder' : 'folders'}{parent && ` · ${documents.length} ${documents.length === 1 ? 'file' : 'files'}`}</span>}
+        {!!data?.folders.length && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={withFiles} onChange={e => setWithFiles(e.target.checked)}/>Hide empty folders</label>}
+        {!loading && !error && <span aria-live="polite" className="text-sm text-ink-soft">{folders.length} {folders.length === 1 ? 'folder' : 'folders'} · {totalFiles} {totalFiles === 1 ? 'file' : 'files'}{folders.length > 0 && ' in total'}</span>}
       </div>
       {!loading && !error && data?.lead && <p className="mb-4 rounded-md bg-sand-50 px-3 py-2 text-sm ring-1 ring-sand-200">Folder of lead <Link to={`/leads/${data.folder.lead}`} className="font-medium text-primary-500 underline">{data.lead.name}</Link> ({data.lead.phone})</p>}
 
       {error ? <Empty title="Could not load this folder" action={<Button onClick={reload}>Retry</Button>}/> : loading || !data ? <Loading /> : (
         <div className="space-y-4">
           {folders.length > 0 && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {folders.map((f) => (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+              {folderPages.items.map((f) => (
                 <div key={f._id} className="panel flex items-center gap-2 rounded-xl p-3 hover:ring-1 hover:ring-primary-200">
                   <button onClick={() => navigate(f._id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                    <FolderIcon size={22} className="shrink-0 text-sand-500" />
-                    <span className="min-w-0"><span className="block font-medium text-primary">{f.name}</span><span className="block text-xs text-ink-faint">{f.files} file{f.files === 1 ? '' : 's'}</span></span>
+                    <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${f.files ? 'bg-teal-50 text-teal-700' : 'bg-primary-50 text-primary-400'}`}><FolderIcon size={21}/></span>
+                    <span className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                      <span className="block font-semibold text-primary">{f.student && f.name.endsWith(' - ' + f.student.phone) ? f.student.name : f.name}</span>
+                      {f.student && <span className="block text-xs text-ink-soft">{f.student.leadNo} · {f.student.phone}</span>}
+                      <span className={`block text-xs ${f.files ? 'font-medium text-teal-700' : 'text-ink-soft'}`}>
+                        {f.subfolders > 0 && `${f.subfolders} subfolder${f.subfolders === 1 ? '' : 's'} · `}{f.files} file{f.files === 1 ? '' : 's'}
+                      </span>
+                    </span>
                   </button>
                   {(admin || String(f.createdBy?._id) === String(user._id)) && !(f.name === 'Leads' && !f.parent) && (
                     <span className="flex shrink-0 [&>button]:rounded-md [&>button]:p-2 [&>button:hover]:bg-primary-50">
@@ -127,32 +152,39 @@ function Folders() {
               ))}
             </div>
           )}
-          {parent && (
+          <Pagination paged={folderPages} className="rounded-xl border border-primary-100 bg-white"/>
+          {parent && !data.files.length && !!data.folders.length && !uploadOpen &&
+            <Button variant="secondary" onClick={() => setUploadOpen(true)}><Upload size={15}/>Upload to this folder</Button>}
+          {parent && (!!data.files.length || !data.folders.length || uploadOpen) && (
             <Card title="Files" pad={false}>
-              {!documents.length ? <Empty title={term ? "No matching files" : "No files here yet"} hint={term ? "Try another file name." : "Choose files below to upload them."} /> : (
+              {!documents.length ? <p className="px-4 py-3 text-sm text-ink-soft">{term ? 'No matching files here.' : 'Choose files below or drag them into the upload area.'}</p> : (
                 <ul className="divide-y divide-primary-50">
-                  {documents.map((f) => (
+                  {filePages.items.map((f) => (
                     <li key={f._id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
                       <FileText size={17} className="shrink-0 text-primary-400" />
-                      <PrivateFile url={"/documents/files/" + f._id + "/download"} name={f.name} className="min-w-0 flex-1 basis-[75%] font-medium text-blue-700 md:basis-0 hover:underline">{f.name}</PrivateFile>
+                      <span className="min-w-0 flex-1 basis-[75%] font-medium [overflow-wrap:anywhere] md:basis-0">{f.name}</span>
                       <span className="text-xs text-ink-faint">{size(f.size)} · {f.source === 'applicant' ? 'From applicant' : f.source === 'template' ? 'Generated' : f.uploadedBy?.name} · {fmtDate(f.createdAt)}</span>
+                      {/\.(pdf|png|jpe?g|webp|gif|txt)$/i.test(f.name) && <Button size="sm" variant="secondary" onClick={() => setPreview({ url: '/documents/files/' + f._id + '/download', name: f.name, label: f.name })}><Eye size={14}/>View</Button>}
+                      <PrivateFile url={'/documents/files/' + f._id + '/download'} name={f.name} className="text-sm text-blue-700 hover:underline">Download</PrivateFile>
                       <Button size="sm" variant="ghost" onClick={() => setEmailOf(f)}><Send size={13} />Email to lead</Button>
                       {(admin || String(f.uploadedBy?._id) === String(user._id)) && <button onClick={() => removeFile(f)} className="p-1 text-ink-faint hover:text-red-700" aria-label={`Delete ${f.name}`}><Trash2 size={14} /></button>}
                     </li>
                   ))}
                 </ul>
               )}
+              <Pagination paged={filePages}/>
               <div className="border-t border-primary-50 p-4">
                 <FilePicker label="Upload files here" files={files} onChange={setFiles} />
                 {files.length > 0 && <Button className="mt-2" onClick={upload} loading={busy === 'up'}><Upload size={15} />Upload {files.length} file{files.length > 1 ? 's' : ''}</Button>}
               </div>
             </Card>
           )}
-          {!parent && !folders.length && term && <Empty title="No matching folders" action={<Button onClick={() => setQuery('')}>Clear search</Button>}/>}
+          {!!data.folders.length && !folders.length && !documents.length && (term || withFiles) && <Empty title="No matching folders" action={<Button onClick={() => { setQuery(''); setWithFiles(false); }}>Clear filters</Button>}/>}
           {!parent && !data.folders.length && !term && <Empty title="No folders yet" hint={admin ? 'Create folders such as Brochures and Fee structures. Each lead gets its own folder under Leads automatically.' : 'Your leads\' folders appear here.'} />}
         </div>
       )}
 
+      {preview && <DocumentPreview file={preview} onClose={() => setPreview(null)}/>}
       <Modal open={newFolder !== null} onClose={() => setNewFolder(null)} title="New folder"
         footer={<><Button variant="secondary" onClick={() => setNewFolder(null)}>Cancel</Button><Button onClick={createFolder} disabled={!newFolder?.trim()}>Create</Button></>}>
         <Field label="Folder name"><Input value={newFolder || ''} onChange={(e) => setNewFolder(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && newFolder?.trim() && createFolder()} /></Field>
@@ -191,9 +223,22 @@ function Templates() {
     if (!window.confirm(`Delete the template "${t.name}"?`)) return;
     try { await api.delete(`/documents/templates/${t._id}`); reload(); } catch (e) { errMsg(e); }
   };
+  const emails = !data ? [] : [
+    { ...data.loginEmail, icon: KeyRound, keywords: 'login user name credentials welcome email',
+      description: 'New students receive their registered email as the username, a generated password and a link to sign in.' },
+    { ...data.verificationEmail, icon: Send, keywords: 'OTP verification',
+      description: 'Students receive a verification code when they request one in the portal. The code expires in 5 minutes.' },
+    { ...data.correctionEmail, icon: PencilLine, keywords: 'admission correction email',
+      description: 'When a reviewer asks for corrections, the student receives the remarks and a link to update and resubmit the application.' },
+    { ...data.queryReplyEmail, icon: Send, keywords: 'queries reply notification email',
+      description: 'Students receive a link to My Queries when an admin replies to their question.' },
+  ].filter(t => t.name);
+  const templates = [...emails, ...(data?.items || [])].filter(t => [t.name, t.title, t.body, t.keywords, t.description]
+    .some(v => v?.toLowerCase().includes(query.trim().toLowerCase())));
+  const paged = usePaged<any>(templates, t => t._id || t.name);
+  const emailPreview = !!preview?.icon;
   if (error) return <Empty title="Could not load templates" action={<Button onClick={reload}>Retry</Button>}/>;
   if (loading || !data) return <Loading />;
-  const templates = data.items.filter(t => [t.name, t.title, t.body].some(v => v?.toLowerCase().includes(query.trim().toLowerCase())));
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-primary-100 bg-white p-3">
@@ -206,7 +251,21 @@ function Templates() {
       </div>
       {!templates.length ? <Card><Empty title={query ? 'No matching templates' : 'No templates yet'} action={query && <Button onClick={() => setQuery('')}>Clear search</Button>}/></Card> : (
         <div className="grid gap-4 lg:grid-cols-2">
-          {templates.map(t => (
+          {paged.items.map(t => t.icon ? (
+            <article key={t.name} className="panel flex flex-col rounded-xl">
+              <div className="flex items-center gap-3 border-b border-primary-50 px-4 py-3">
+                <span className="rounded-lg bg-teal-50 p-2 text-teal-700"><t.icon size={18}/></span>
+                <h2 className="font-sans text-base font-semibold">{t.name}</h2>
+              </div>
+              <div className="grow p-4 text-sm">
+                <p className="text-ink-soft">{t.description}</p>
+              </div>
+              <footer className="flex flex-wrap items-center gap-3 border-t border-primary-50 px-4 py-3">
+                <Button size="sm" variant="secondary" onClick={() => setPreview(t)}><Eye size={14}/>Preview email</Button>
+                <span className="rounded-full bg-teal-50 px-2 py-1 text-xs font-medium text-teal-800">Automatic email</span>
+              </footer>
+            </article>
+          ) : (
             <article key={t._id} className="panel flex flex-col rounded-xl">
               <div className="flex items-center gap-3 border-b border-primary-50 px-4 py-3">
                 <span className="rounded-lg bg-primary-50 p-2"><FileText size={18}/></span>
@@ -228,7 +287,15 @@ function Templates() {
           ))}
         </div>
       )}
-      <Modal open={!!preview} onClose={() => setPreview(null)} title="Letter preview"
+      <Pagination paged={paged} className="mt-4 rounded-xl border border-primary-100 bg-white"/>
+      <Modal open={emailPreview} onClose={() => setPreview(null)} wide title="Student email preview">
+        <p className="mb-1 text-sm font-semibold">{preview?.title}</p>
+        <p className="mb-3 text-sm text-ink-soft">The portal fills in the placeholders when it sends this email.</p>
+        {preview?.html ? <iframe title="Student email preview" sandbox="" className="h-[60dvh] w-full rounded-lg border border-primary-100"
+          srcDoc={'<style>body{margin:0}a{pointer-events:none}@media(max-width:500px){div{padding:10px!important}td{padding:6px}table{width:100%}}</style>' + preview.html}/>
+          : <p className="whitespace-pre-wrap rounded-lg border border-primary-100 p-4 text-sm leading-6 [overflow-wrap:anywhere]">{preview?.body}</p>}
+      </Modal>
+      <Modal open={!!preview && !emailPreview} onClose={() => setPreview(null)} title="Letter preview"
         footer={<><Button variant="secondary" onClick={() => setPreview(null)}>Close</Button>{admin && <Button onClick={() => { setEdit(preview); setPreview(null); }}>Edit template</Button>}</>}>
         <p className="mb-4 text-xs text-ink-soft">Placeholders are filled when you generate a letter for a lead.</p>
         <article className="rounded-lg border border-primary-100 p-4 [overflow-wrap:anywhere]">

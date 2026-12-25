@@ -10,10 +10,15 @@ export function useFetch<T = any>(url: string | null | undefined | false, params
   const [loading, setLoading] = useState(!!url);
   const [error, setError] = useState<string | null>(null);
   const key = JSON.stringify(params || {});
+  const latest = useRef(0); // ignore a slow response once a newer request has started
   const load = useCallback(async () => {
+    const request = ++latest.current;
+    const current = () => request === latest.current;
     if (!url) { setData(null); setLoading(false); return; }
     setLoading(true); setError(null);
-    try { setData((await api.get(url, { params })).data); } catch (e) { setError(e.message); } finally { setLoading(false); }
+    try { const { data: next } = await api.get(url, { params }); if (current()) setData(next); }
+    catch (e) { if (current()) setError(e.message); }
+    finally { if (current()) setLoading(false); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, key]);
   useEffect(() => { load(); }, [load]);
@@ -214,7 +219,7 @@ export function usePaged<T = any>(rows: T[] | null | undefined, keyOf: (r: T, i:
   const offset = p * size;
   return {
     items: (rows || []).slice(offset, offset + size), offset, page: p, pages, size, total,
-    setPage, setSize: (n: number) => { setSize(n); setPage(0); },
+    setPage: setPage as (n: number) => void, setSize: (n: number) => { setSize(n); setPage(0); },
   };
 }
 
@@ -228,6 +233,26 @@ const pageList = (page: number, pages: number) => {
 };
 
 export type Paged<T = any> = ReturnType<typeof usePaged<T>>;
+
+/** Page and size for a list paged by the API. Returns to page 1 when `filters` change. Send `page + 1` and `size`. */
+export function usePageState(filters: unknown) {
+  const key = JSON.stringify(filters);
+  const [state, setState] = useState({ key, page: 0, size: PAGE_SIZES[0] });
+  return {
+    page: state.key === key ? state.page : 0, size: state.size,
+    setPage: (page: number) => setState((s) => ({ ...s, key, page })),
+    setSize: (size: number) => setState({ key, page: 0, size }),
+  };
+}
+
+/** Page bar for a list paged by the API. Steps back when the last page empties. */
+export function ServerPagination({ pager, total, className }: { pager: ReturnType<typeof usePageState>; total: number; className?: string }) {
+  const { page, size, setPage } = pager;
+  const pages = Math.max(1, Math.ceil(total / size));
+  useEffect(() => { if (page >= pages) setPage(pages - 1); }, [page, pages]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = Math.min(page, pages - 1);
+  return <Pagination className={className} paged={{ ...pager, items: [], total, pages, page: shown, offset: shown * size }} />;
+}
 
 export function Pagination({ paged, className = '' }: { paged: Paged; className?: string }) {
   const { page, pages, size, total, offset, setPage, setSize } = paged;

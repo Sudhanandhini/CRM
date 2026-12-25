@@ -48,6 +48,7 @@ const leadSchema = new mongoose.Schema({
   lastActivityAt: Date,
   enquiries: { type: Number, default: 1 },
   lastEnquiryAt: { type: Date, default: Date.now },
+  repeatMatches: { type: [String], enum: ['mobile', 'email'], default: undefined }, // contacts that repeat enquiries matched on
   // Set when the lead applies through Form Desk
   application: { type: mongoose.Schema.Types.ObjectId, ref: 'Application' },
   payment: { type: String, enum: ['none', 'pending', 'paid'], default: 'none', index: true },

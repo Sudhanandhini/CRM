@@ -1,25 +1,26 @@
 import { PrivateFile } from '../components/PrivateFile';
+import { DocumentPreview, type PreviewFile } from '../components/DocumentPreview';
 import { useSectionTab } from '../components/sectionTabs';
 import { Fragment, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, Download, ExternalLink, Plus, Trash2, ArrowUp, ArrowDown, ChevronDown, ChevronUp, FileText, Settings2, CheckCircle2, Clock, Pencil, XCircle, Files, Search, Save } from 'lucide-react';
+import { Eye, Copy, Download, ExternalLink, Plus, Trash2, ArrowUp, ArrowDown, ChevronDown, ChevronUp, Settings2, CheckCircle2, Clock, Pencil, XCircle, Files, Search, Save } from 'lucide-react';
 import api, { download } from '../api';
 import { useAuth } from '../context/AuthContext';
 import {
   useFetch, Card, Pagination, usePaged, Empty, Button, Modal, Field, Input, Textarea, Select, Loading, StatusBadge, Badge,
   fmtDate, fmtDateTime, inr, toast, errMsg,
 } from '../components/ui';
+import { DateFilter } from './leads/filterControls';
 import { CountFilter, LeadContact } from './leads/LeadListControls';
 import { DeletedItems } from '../components/listTools';
 import { useLeadConfig, type LeadConfig, type FormField } from './leads/shared';
 
 const STATUSES = [
+   { value: 'all', label: 'All applications', icon: Files },
   { value: 'submitted', label: 'Submitted', icon: Clock },
   { value: 'correction', label: 'Correction asked', icon: Pencil },
   { value: 'approved', label: 'Approved', icon: CheckCircle2 },
   { value: 'rejected', label: 'Rejected', icon: XCircle },
-  { value: 'draft', label: 'Drafts', icon: FileText },
-  { value: 'all', label: 'All applications', icon: Files },
 ];
 const FIELD_TYPES = [
   { value: 'text', label: 'Text' }, { value: 'textarea', label: 'Long text' }, { value: 'number', label: 'Number' }, { value: 'date', label: 'Date' },
@@ -39,7 +40,7 @@ function answerRows(answers: Record<string, any>, fields: FormField[]) {
     if (f.type === 'file' || v == null || v === '' || v === false) continue;
     const s = f.section || f.step || '';
     if (s !== sec) { sec = s; if (s) rows.push({ heading: s }); }
-    rows.push({ key: f.key, label: f.label.length > 60 ? `${f.label.slice(0, 57)}...` : f.label, value: v === true ? 'Yes' : String(v) });
+    rows.push({ key: f.key, label: f.label, value: v === true ? 'Yes' : String(v) });
   }
   const rest = Object.entries(answers).filter(([k, v]) => !done.has(k) && v != null && v !== '');
   if (rest.length) rows.push({ heading: 'Other' }, ...rest.map(([k, v]) => ({ key: k, label: k, value: v === true ? 'Yes' : String(v) })));
@@ -51,10 +52,31 @@ function ApplicationView({ id, onClose, onChanged, fields, canReview, canRecord 
   const [remarks, setRemarks] = useState('');
   const [busy, setBusy] = useState('');
   const [pay, setPay] = useState<any>(null);
+  const [preview, setPreview] = useState<PreviewFile | null>(null);
+  const [showReview, setShowReview] = useState(false);
+  const [missingRemarks, setMissingRemarks] = useState(false);
   useEffect(() => { setRemarks(a?.reviewRemarks || ''); }, [a?._id]); // eslint-disable-line react-hooks/exhaustive-deps
   const review = async (status) => {
+    if (status !== 'approved' && !remarks.trim()) {
+      setShowReview(true);
+      setMissingRemarks(true);
+      requestAnimationFrame(() => document.getElementById('review-remarks')?.focus());
+      return;
+    }
     setBusy(status);
-    try { await api.put(`/applications/${id}/review`, { status, remarks }); toast(`Application ${status === 'correction' ? 'returned for correction' : status}`); reload(); onChanged(); }
+    try {
+      const { data } = await api.put(`/applications/${id}/review`, { status, remarks });
+      if (status === 'correction') {
+        window.dispatchEvent(new Event('notifications:changed'));
+        const issues: string[] = [];
+        if (!data.emailSent) issues.push('Email failed. Check the student email and mail settings.');
+        if (!data.staffNotified) issues.push('Some staff notifications failed.');
+        if (issues.length) toast('Correction saved. ' + issues.join(' '), 'error');
+        else toast('Correction requested and email sent.');
+      } else toast(`Application ${status}`);
+      reload();
+      onChanged();
+    }
     catch (e) { errMsg(e); } finally { setBusy(''); }
   };
   const record = async () => {
@@ -62,45 +84,76 @@ function ApplicationView({ id, onClose, onChanged, fields, canReview, canRecord 
     try { await api.post(`/applications/${id}/record-payment`, pay); toast('Payment recorded'); setPay(null); reload(); onChanged(); } catch (e) { errMsg(e); } finally { setBusy(''); }
   };
   return (
-    <Modal open={!!id} onClose={onClose} wide title={a ? `${a.applicationNo || 'Draft'}: ${a.name}` : 'Application'}
+    <Modal open={!!id} onClose={onClose} centered title={a ? `${a.applicationNo || 'In progress'}: ${a.name}` : 'Application'}
       footer={canReview && a && a.status !== 'draft' && <>
-        <Button variant="danger" onClick={() => review('rejected')} loading={busy === 'rejected'}>Reject</Button>
-        <Button variant="secondary" onClick={() => review('correction')} loading={busy === 'correction'}>Ask for correction</Button>
-        <Button onClick={() => review('approved')} loading={busy === 'approved'}>Approve</Button>
+        <Button size="sm" disabled={!!busy} variant="danger" onClick={() => review('rejected')} loading={busy === 'rejected'}>Reject</Button>
+        <Button size="sm" disabled={!!busy} variant="secondary" onClick={() => review('correction')} loading={busy === 'correction'}>Ask for correction</Button>
+        <Button size="sm" disabled={!!busy} onClick={() => review('approved')} loading={busy === 'approved'}>Approve</Button>
       </>}>
       {error ? <Empty title="Could not load application" action={<Button onClick={reload}>Retry</Button>} /> : loading || !a ? <Loading /> : (
-        <div className="grid gap-5 [overflow-wrap:anywhere] md:grid-cols-[1.3fr_1fr]">
-          <div>
-            <dl className="grid grid-cols-[minmax(0,35%)_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-              <dt className="text-ink-soft">Status</dt><dd><StatusBadge status={a.status} /></dd>
-              <dt className="text-ink-soft">Mobile</dt><dd>{a.phone}</dd>
-              <dt className="text-ink-soft">Email</dt><dd>{a.email}</dd>
-              <dt className="text-ink-soft">Program</dt><dd>{[a.level, a.course].filter(Boolean).join(' / ')}</dd>
-              <dt className="text-ink-soft">Submitted</dt><dd>{fmtDateTime(a.submittedAt)}</dd>
-              {answerRows(a.answers || {}, fields).map((r) => (r.heading
-                ? <dt key={`h-${r.heading}`} className="col-span-2 mt-3 border-b border-primary-50 pb-1 text-xs font-semibold uppercase tracking-wide text-primary">{r.heading}</dt>
-                : <Fragment key={r.key}><dt className="text-ink-soft">{r.label}</dt><dd className="break-words">{r.value}</dd></Fragment>))}
-            </dl>
-            {a.lead && <p className="mt-4 text-sm">Lead: <Link to={`/leads/${a.lead._id}`} className="text-primary-500 underline">{a.lead.name}</Link> · owner {a.lead.owner?.name || 'not assigned'} · {a.lead.source}</p>}
+        <div className="text-sm [overflow-wrap:anywhere]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-primary-100 bg-primary-50 px-4 py-3">
+            <StatusBadge status={a.status} />
+            <strong>{[a.level, a.course].filter(Boolean).join(' / ')}</strong>
+            {a.submittedAt && <span className="text-xs text-ink-soft sm:ml-auto">Submitted {fmtDateTime(a.submittedAt)}</span>}
           </div>
-          <div className="space-y-5">
-            <div>
-              <p className="label">Documents</p>
-              {!a.documents?.length ? <p className="text-sm text-ink-faint">None uploaded</p> : (
-                <ul className="space-y-1">{a.documents.map((d, i) => <li key={i}><PrivateFile url={"/applications/" + id + "/documents/" + i} name={d.name} className="text-sm text-primary-500 hover:underline">{d.label}: {d.name}</PrivateFile></li>)}</ul>
-              )}
+          <div className="sticky top-0 z-10 grid grid-cols-2 gap-1 border-b border-primary-100 bg-white p-2 text-xs md:hidden">
+            {['Applicant details', 'Documents & review'].map((label, index) => (
+              <button key={label} aria-pressed={showReview === !!index} onClick={e => {
+                setShowReview(!!index);
+                e.currentTarget.closest('[data-modal-body]')?.scrollTo(0, 0);
+              }}
+                className={`rounded-md px-1 py-2.5 font-medium ${showReview === !!index ? 'bg-primary text-white' : 'text-primary'}`}>{label}</button>
+            ))}
+          </div>
+          <div className="md:grid md:grid-cols-[1.2fr_1fr]">
+            <div className={`min-w-0 p-4 md:block md:max-h-[68dvh] md:overflow-y-auto md:p-5 ${showReview ? 'hidden' : ''}`}>
+              <h3 className="mb-3 font-semibold">Applicant details</h3>
+              <dl className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] gap-x-3 gap-y-2">
+                <dt className="text-ink-soft">Mobile</dt><dd>{a.phone}</dd>
+                <dt className="text-ink-soft">Email</dt><dd>{a.email}</dd>
+                {answerRows(a.answers || {}, fields).map((r, index) => (r.heading
+                  ? <dt key={`h-${index}`} className="col-span-2 mt-2 rounded-md bg-primary-50 px-3 py-2 text-[13px] font-semibold text-primary">{r.heading}</dt>
+                  : <Fragment key={r.key}><dt className="text-ink-soft">{r.label}</dt><dd className="whitespace-pre-wrap">{r.value}</dd></Fragment>))}
+              </dl>
+              {a.lead && <p className="mt-4 text-sm">Lead: <Link to={`/leads/${a.lead._id}`} className="text-primary-500 underline">{a.lead.name}</Link> · owner {a.lead.owner?.name || 'not assigned'} · {a.lead.source}</p>}
             </div>
-            <div>
-              <p className="label">Application fee</p>
-              <p className="text-sm">{inr(a.fee)} · {a.payment?.status === 'paid' ? <Badge tone="green">Paid</Badge> : <Badge tone="amber">{a.payment?.status === 'pending' ? 'Pending' : 'Not due'}</Badge>}</p>
-              {a.payment?.status === 'paid' && <p className="mt-1 text-xs text-ink-faint">{a.payment.mode} · {a.payment.receiptNo} · {a.payment.txnId} · {fmtDateTime(a.payment.paidAt)}</p>}
-              {canRecord && a.payment?.status !== 'paid' && a.fee > 0 && a.status !== 'draft' && <Button size="sm" variant="secondary" className="mt-2" onClick={() => setPay({ mode: 'Cash', reference: '' })}>Record counter payment</Button>}
+            <div className={`min-w-0 space-y-3 bg-canvas p-3 md:block md:max-h-[68dvh] md:overflow-y-auto md:border-l md:border-primary-100 md:p-4 ${showReview ? '' : 'hidden'}`}>
+              <div className="rounded-xl border border-primary-100 bg-white px-4">
+                <h3 className="flex items-center justify-between py-3 font-semibold">Documents <Badge>{a.documents?.length || 0}</Badge></h3>
+                {!a.documents?.length && <p className="pb-3 text-ink-soft">No documents uploaded</p>}
+                {a.documents?.map((d, i) => {
+                  const file = { url: `/applications/${id}/documents/${i}`, name: d.name, label: d.label || 'Document ' + (i + 1) };
+                  return <div key={i} className="grid items-center gap-1 border-t border-primary-50 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-3">
+                    <div className="min-w-0">
+                      <p className="font-medium">{file.label}</p>
+                      <p className="mt-0.5 truncate text-xs text-ink-soft" title={file.name}>{file.name}</p>
+                    </div>
+                    <div className="flex items-center gap-3 sm:flex-col sm:gap-0">
+                      {/\.(pdf|png|jpe?g|webp|gif|txt)$/i.test(file.name) &&
+                        <Button size="sm" variant="secondary" aria-label={`View ${file.label}`} onClick={() => setPreview(file)}><Eye size={14}/>View</Button>}
+                      <PrivateFile url={file.url} name={file.name} className="py-1.5 text-[13px] text-primary-500 hover:underline">Download</PrivateFile>
+                    </div>
+                  </div>;
+                })}
+              </div>
+              <div className="rounded-xl border border-primary-100 bg-white p-4">
+                <h3 className="mb-2 font-semibold">Application fee</h3>
+                <p className="text-sm">{inr(a.fee)} · {a.payment?.status === 'paid' ? <Badge tone="green">Paid</Badge> : <Badge tone="amber">{a.payment?.status === 'pending' ? 'Pending' : 'Not due'}</Badge>}</p>
+                {a.payment?.status === 'paid' && <p className="mt-1 text-xs text-ink-faint">{a.payment.mode} · {a.payment.receiptNo} · {a.payment.txnId} · {fmtDateTime(a.payment.paidAt)}</p>}
+                {canRecord && a.payment?.status !== 'paid' && a.fee > 0 && ['submitted', 'approved'].includes(a.status) && <Button size="sm" variant="secondary" className="mt-2" onClick={() => setPay({ mode: 'Cash', reference: '' })}>Record counter payment</Button>}
+              </div>
+              {canReview && a.status !== 'draft' && <Field label="Remarks to the student" hint="Required for rejection or correction. The student receives these remarks by email.">
+                <Textarea id="review-remarks" rows={3} aria-invalid={missingRemarks} className={missingRemarks ? '!border-red-500' : ''} value={remarks}
+                  onChange={(e) => { setRemarks(e.target.value); setMissingRemarks(false); }} />
+                {missingRemarks && <span role="alert" className="text-xs text-red-700">Enter a reason for the student.</span>}
+              </Field>}
+              {a.reviewedBy && <p className="text-xs text-ink-faint">Last reviewed by {a.reviewedBy.name} on {fmtDateTime(a.reviewedAt)}</p>}
             </div>
-            {canReview && a.status !== 'draft' && <Field label="Remarks to the student" hint="Required to reject or ask for a correction; emailed to the student."><Textarea rows={3} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></Field>}
-            {a.reviewedBy && <p className="text-xs text-ink-faint">Last reviewed by {a.reviewedBy.name} on {fmtDateTime(a.reviewedAt)}</p>}
           </div>
         </div>
       )}
+      {preview && <DocumentPreview file={preview} onClose={() => setPreview(null)}/>}
       <Modal open={!!pay} onClose={() => setPay(null)} title="Record payment" footer={<><Button variant="secondary" onClick={() => setPay(null)}>Cancel</Button><Button onClick={record} loading={busy === 'pay'}>Record</Button></>}>
         {pay && <div className="space-y-4">
           <Field label="Mode"><Select value={pay.mode} onChange={(e) => setPay({ ...pay, mode: e.target.value })} options={['Cash', 'Cheque', 'DD', 'Bank transfer', 'UPI']} /></Field>
@@ -177,7 +230,7 @@ function FormSettings({ settings, draft, setDraft: setC }: {
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[#062a52]" checked={c.formOpen} onChange={(e) => setC({ ...c, formOpen: e.target.checked })} />Accepting applications</label>
             <Field label="Title"><Input value={c.formTitle} onChange={(e) => setC({ ...c, formTitle: e.target.value })} /></Field>
             <Field label="Introduction"><Textarea rows={3} value={c.formIntro} onChange={(e) => setC({ ...c, formIntro: e.target.value })} /></Field>
-            <div>
+            {/* <div>
               <p className="label">Extra documents the student must upload</p>
               <p className="mb-2 text-xs text-ink-faint">Only add documents that have no upload field below.</p>
               <div className="flex flex-wrap gap-2">
@@ -186,7 +239,7 @@ function FormSettings({ settings, draft, setDraft: setC }: {
               </div>
               <div className="mt-2 flex gap-2"><Input aria-label="Extra document" value={doc} onChange={(e) => setDoc(e.target.value)} placeholder="e.g. Transfer certificate" />
                 <Button variant="secondary" disabled={!doc.trim()} onClick={() => { setC({ ...c, requiredDocs: [...new Set([...c.requiredDocs, doc.trim()])] }); setDoc(''); }}>Add</Button></div>
-            </div>
+            </div> */}
           </div>
         </Card>
         <Card title="Programs and fees" actions={<Button size="sm" variant="secondary" onClick={() => setC({ ...c, programs: [...c.programs, { level: 'UG', course: '', fee: c.defaultFee, active: true }] })}><Plus size={14} />Add program</Button>}>
@@ -204,13 +257,13 @@ function FormSettings({ settings, draft, setDraft: setC }: {
               </div>
             ))}
           </div>
-          <Field label="Default fee (₹) for unlisted programs" className="mt-4 border-t border-primary-100 pt-3"><Input className="max-w-40" type="number" min={0} value={Number.isNaN(c.defaultFee) ? '' : c.defaultFee} onChange={e => setC({ ...c, defaultFee: e.target.valueAsNumber })} /></Field>
+          {/* <Field label="Default fee (₹) for unlisted programs" className="mt-4 border-t border-primary-100 pt-3"><Input className="max-w-40" type="number" min={0} value={Number.isNaN(c.defaultFee) ? '' : c.defaultFee} onChange={e => setC({ ...c, defaultFee: e.target.valueAsNumber })} /></Field> */}
         </Card>
       </div>
       <Card title={`Form fields (${fields.length})`} actions={<div className="flex flex-wrap gap-2">
-        {c.formTemplate && <Button size="sm" variant="secondary" onClick={() => {
+        {/* {c.formTemplate && <Button size="sm" variant="secondary" onClick={() => {
           if (window.confirm('Replace all form fields with the standard 4-step admission form (Basic, Academic, Upload, Declaration)? The extra document list is cleared too. Nothing changes until you press Save form.')) { resetFilters(); setOpenRow(-1); setC({ ...c, formFields: c.formTemplate!.map(f => ({ ...f })), requiredDocs: [] }); }
-        }}>Use standard admission form</Button>}
+        }}>Use standard admission form</Button>} */}
         <Button size="sm" onClick={addField}><Plus size={14}/>Add field</Button>
       </div>}>
         <div className="mb-3 flex flex-wrap gap-2">
@@ -281,8 +334,8 @@ export default function FormDesk() {
   const canReview = ['admin', 'manager'].includes(user.role);
   const tab = value === 'settings' ? 'settings' : 'applications';
   const status = value === 'all' ? '' : value === 'settings' ? 'submitted' : value;
-  const [f, setF] = useState({ q: '', payment: '' });
-  const params = { status, payment: f.payment, q: f.q.trim() };
+  const [f, setF] = useState({ q: '', payment: '', from: '', to: '', range: '' });
+  const params = { status, payment: f.payment, q: f.q.trim(), from: f.from, to: f.to };
   const { data, loading, error, reload } = useFetch<any>(tab === 'applications' ? '/applications' : null, params);
   const results = usePaged<any>(data?.items);
   const settings = useLeadConfig();
@@ -293,8 +346,8 @@ export default function FormDesk() {
     try { await navigator.clipboard.writeText(applyUrl); toast('Apply link copied'); }
     catch { toast('Open the form to copy its address', 'error'); }
   };
-  const filtered = !!(f.q || f.payment);
-  const clear = () => setF({ q: '', payment: '' });
+  const filtered = !!(f.q || f.payment || f.from || f.to);
+  const clear = () => setF({ q: '', payment: '', from: '', to: '', range: '' });
 
   return (
     <div className="space-y-4 [overflow-wrap:anywhere] [&_.panel]:rounded-xl [&_h2]:font-sans">
@@ -321,7 +374,7 @@ export default function FormDesk() {
       </div>
       {tab === 'settings' ? <FormSettings settings={settings} draft={draft} setDraft={setDraft}/> : (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
             {STATUSES.map(s => <CountFilter key={s.value} label={s.label} icon={s.icon} selected={value === s.value}
               onSelect={() => select(s.value)} count={!data ? undefined : s.value === 'all'
                 ? Object.values<number>(data.counts).reduce((sum, n) => sum + n, 0) : data.counts[s.value] || 0} />)}
@@ -333,6 +386,7 @@ export default function FormDesk() {
                 <Input type="search" aria-label="Search applications" className="!pl-9" placeholder="Name, email, phone or application no." value={f.q} onChange={e => setF({ ...f, q: e.target.value })}/>
               </div>
               <Select aria-label="Payment status" className="sm:!w-40" value={f.payment} onChange={e => setF({ ...f, payment: e.target.value })} placeholder="All payments" options={[{ value: 'paid', label: 'Paid' }, { value: 'pending', label: 'Pending' }, { value: 'none', label: 'Not due' }]}/>
+              <DateFilter label="Submitted" from={f.from} to={f.to} range={f.range} onChange={dates => setF({ ...f, ...dates })}/>
               {filtered && <Button variant="ghost" size="sm" onClick={clear}>Clear</Button>}
               <div className="flex flex-wrap gap-2">
                 {user.role === 'admin' && <DeletedItems base="/applications" title="Deleted applications" onRestored={reload} label={(a) => <><p className="font-medium">{a.name}</p><p className="text-xs text-ink-faint">{a.applicationNo}</p></>} name={(a) => a.name} />}
@@ -354,7 +408,7 @@ export default function FormDesk() {
                         <LeadContact phone={a.phone} email={a.email}/>
                       </div>
                       <div>
-                        <p className="font-medium">{a.applicationNo || 'Draft'}</p>
+                        <p className="font-medium">{a.applicationNo || 'In progress'}</p>
                         <p className="mb-1 text-xs text-ink-soft">{fmtDate(a.submittedAt || a.createdAt)}</p>
                         <StatusBadge status={a.status}/>
                       </div>

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AxiosInstance } from 'axios';
 import { ArrowRight, CheckCircle2, ChevronDown, CreditCard, FileQuestion, Mail, MessageSquare, MessagesSquare, Paperclip, RefreshCw, Search } from 'lucide-react';
-import { Modal } from '../components/ui';
+import { Modal, Pagination, usePaged } from '../components/ui';
 
 
 const input = 'w-full rounded-md border border-primary-100 bg-white px-3 py-2.5 text-sm font-normal text-ink outline-none focus:border-primary disabled:bg-canvas';
@@ -24,20 +24,21 @@ export function StudentDashboard({ profile, action, navigate }: { profile: any; 
   const filled = sections.reduce((n, s) => n + s.filled, 0);
   const percent = total ? Math.floor(100 * filled / total) : 0;
   const next = sections.find(s => s.filled < s.total);
-  const status = !app ? 'Not started' : app.awaitingPayment ? 'Awaiting payment' :
+  const status = !app ? 'Not started' :
     ({ draft: 'In progress', correction: 'Corrections requested', submitted: 'Submitted', approved: 'Approved', rejected: 'Not approved' }[app.status] || app.status);
   const note = !profile.emailVerified || !profile.profileComplete ? 'Verify your email and complete My Profile to start your application.'
     : !app ? 'Your profile is ready. Open the application to begin filling in your details.'
-    : app.awaitingPayment ? 'Your form is filled and locked. Complete payment to finish submission.'
     : app.status === 'correction' ? 'Open your application to review the requested corrections and resubmit.'
-    : app.status === 'draft' ? next ? `Continue with ${next.name} and save your changes.` : 'All fields are filled. Review your answers and confirm submission.'
+    : app.status === 'draft' ? next ? `Continue with ${next.name} and save your changes.` : 'All required fields are complete. Review your answers and confirm submission.'
     : app.submittedAt ? 'Submitted on ' + when(app.submittedAt) : 'Open the application to view the admission decision.';
   const payment = app?.payment;
   const paid = payment?.status === 'paid';
-  const due = app?.fee > 0 && (app.awaitingPayment || payment?.status === 'pending' || payment?.status === 'failed');
-  const paymentStatus = !app ? 'Not started' : paid ? 'Paid' : app.fee === 0 ? 'No fee' : payment?.status === 'failed' ? 'Failed' : due ? 'Pending' : 'Not due yet';
+  const paused = app?.status === 'correction' || app?.status === 'rejected';
+  const due = app?.fee > 0 && !paused && (payment?.status === 'pending' || payment?.status === 'failed');
+  const paymentStatus = !app ? 'Not started' : paid ? 'Paid' : paused ? 'Not due' : app.fee === 0 ? 'No fee' : payment?.status === 'failed' ? 'Failed' : due ? 'Pending' : 'Not due yet';
   const paymentNote = !app ? 'Your application fee will appear here after you save your first draft.'
     : paid ? 'Payment received. Your receipt is available in the application.'
+    : paused ? 'No payment is due while the application is in this status.'
     : app.fee === 0 ? 'No payment is required for this application.'
     : payment?.status === 'failed' ? 'Payment failed. Check the payment details before trying again.'
     : due ? 'Open your application to complete payment or view payment instructions.'
@@ -170,6 +171,7 @@ export function MyQueries({ client, profile, reload }: { client: AxiosInstance; 
   };
   const appLabel = profile.app ? `${profile.app.course || profile.course} application${profile.app.applicationNo ? ' ' + profile.app.applicationNo : ''}` : '';
   const [queries, setQueries] = useState<any[]>(profile.queries || []);
+  const paged = usePaged(queries);
   const [refreshError, setRefreshError] = useState(false);
   useEffect(() => {
     setQueries(profile.queries || []);
@@ -191,7 +193,7 @@ export function MyQueries({ client, profile, reload }: { client: AxiosInstance; 
     {notice && <p role="status" className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
     {queries.length ? <>
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-sans text-lg font-semibold">Query history</h2><button className={button + ' inline-flex items-center gap-2'} onClick={show}><MessagesSquare size={16}/>Ask a Query</button></div>
-      {queries.map(q => <article key={q._id} className="rounded-xl border border-primary-100 bg-white p-5 shadow-sm [overflow-wrap:anywhere]">
+      {paged.items.map(q => <article key={q._id} className="rounded-xl border border-primary-100 bg-white p-5 shadow-sm [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div><p className="font-semibold text-primary">{q.meta?.category || 'General query'}</p>
             <p className="text-xs text-ink-soft">{[q.meta?.group, q.meta?.form].filter(Boolean).join(' · ')}</p></div>
@@ -209,6 +211,7 @@ export function MyQueries({ client, profile, reload }: { client: AxiosInstance; 
           </div>
         )) : <p className="mt-3 inline-block rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">Awaiting reply</p>}
       </article>)}
+      <Pagination paged={paged} className="rounded-xl border border-primary-100 bg-white"/>
     </> : <div className="grid place-items-center gap-3 rounded-lg border border-primary-100 bg-white p-10 text-center shadow-sm">
       <FileQuestion size={56} className="text-sand"/>
       <p className="font-semibold text-primary">No queries yet</p>
@@ -284,8 +287,9 @@ export function MyCommunications({ client, profile }: { client: AxiosInstance; p
     client.get('/communications', { params }).then(r => setItems(r.data)).catch(e => { setError(errorOf(e)); setItems([]); });
   };
   useEffect(() => { search(); }, []);
+  const paged = usePaged(items);
   const groups: [string, any[]][] = [];
-  (items || []).forEach(m => {
+  paged.items.forEach(m => {
     const d = new Date(m.createdAt); const key = MONTHS[d.getMonth()] + ' ' + d.getFullYear();
     const last = groups[groups.length - 1];
     if (last?.[0] === key) last[1].push(m); else groups.push([key, [m]]);
@@ -310,7 +314,7 @@ export function MyCommunications({ client, profile }: { client: AxiosInstance; p
             <div><p className="text-xs text-ink-soft">Date &amp; Time</p><p className="text-sm">{when(m.createdAt)}</p></div>
             <div className="min-w-0">
               {m.type === 'sms' ? <MessageSquare size={18} className="text-primary"/> : <Mail size={18} className="text-primary"/>}
-              <p className="mt-1 text-sm font-semibold">{m.type === 'sms' ? 'SMS message:' : 'Email having subject line:'}</p>
+              <p className="mt-1 text-sm font-semibold">{m.type === 'application' ? 'Admission notification' : m.type === 'sms' ? 'SMS message' : 'Email'}</p>
               {m.body ? <button type="button" aria-expanded={openId === m._id} className="text-left text-sm font-medium text-blue-700 hover:underline" onClick={() => setOpenId(openId === m._id ? '' : m._id)}>{m.subject}</button>
                 : <p className="text-sm font-medium text-blue-700">{m.subject}</p>}
               {openId === m._id && <p className="mt-2 whitespace-pre-wrap break-words rounded-md bg-canvas p-3 text-sm">{m.body}</p>}
@@ -318,5 +322,6 @@ export function MyCommunications({ client, profile }: { client: AxiosInstance; p
           </div>)}
         </div>
       </div>)}
+    <Pagination paged={paged} className="rounded-lg border border-primary-100 bg-white"/>
   </section>;
 }

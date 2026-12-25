@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Plus, Upload, Download, RefreshCw, Columns3, Bookmark, Trash2, MessageCircle, Phone, Search, Filter, ListFilter, ChevronDown, MoreVertical, FilterX, ExternalLink, Copy } from 'lucide-react';
 import api, { download } from '../../api';
-import { useFetch, Button, Modal, Field, Input, Textarea, Select, Loading, Empty, fmtDateTime, toast, errMsg } from '../../components/ui';
+import { useFetch, Button, Modal, Field, Input, Textarea, Select, Loading, Empty, ServerPagination, usePageState, fmtDateTime, toast, errMsg } from '../../components/ui';
 import { DeletedItems } from '../../components/listTools';
 import { useLeadConfig, useIsManager, StageBadge, LeadTabs, LeadNumber, waLink } from './shared';
 import { MultiFilter, DateFilter, DATE_PRESETS, Menu, MenuItem, usePopover } from './filterControls';
@@ -154,7 +154,6 @@ export default function LeadManager() {
 
   const [showFilters, setShowFilters] = useState(() => window.innerWidth >= 640);
 
-  const [limit, setLimit] = useState(20);
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'createdAt', dir: 'desc' });
   const [cols, setCols] = useState<string[]>(readCols);
   const [colPicker, setColPicker] = useState(false);
@@ -165,9 +164,6 @@ export default function LeadManager() {
   const [bulk, setBulk] = useState<any>({});
   const [busy, setBusy] = useState(false);
   const [viewId, setViewId] = useState('');
-  // "Load more" pages appended under the first page
-  const [more, setMore] = useState<{ page: number; items: any[] }>({ page: 1, items: [] });
-  const [loadingMore, setLoadingMore] = useState(false);
 
   // Debounce the search box
   useEffect(() => { const t = setTimeout(() => setFilters((f) => (f.q === qText ? f : { ...f, q: qText })), 300); return () => clearTimeout(t); }, [qText]);
@@ -176,10 +172,11 @@ export default function LeadManager() {
     ...Object.fromEntries(Object.entries(filters).filter(([k, v]) => v && k !== 'range')),
     ...(viewId === 'untouched' && filters.stage === 'Untouched' && { untouched: 'true' }),
   }), [filters, viewId]);
-  const params = useMemo(() => ({ ...query, page: 1, limit, sort: sort.key, dir: sort.dir }), [query, limit, sort]);
+  const pager = usePageState({ query, sort });
+  const params = { ...query, page: pager.page + 1, limit: pager.size, sort: sort.key, dir: sort.dir };
   const { data, loading, error, reload } = useFetch<{ items: any[]; total: number; syncedAt: string }>('/leads', params);
   const views = useFetch<any[]>('/leads/views');
-  useEffect(() => { setSelected(new Set()); setMore({ page: 1, items: [] }); }, [data]);
+  useEffect(() => { setSelected(new Set()); }, [data]);
 
   // Sync: refresh every 2 minutes while the tab is visible (relative date presets move with the clock).
   const sync = () => {
@@ -194,7 +191,7 @@ export default function LeadManager() {
   const selRef = useRef(0);
   selRef.current = selected.size;
   const canResumeSync = useRef(false);
-  canResumeSync.current = !selected.size && !loading && !loadingMore && more.page === 1;
+  canResumeSync.current = !selected.size && !loading;
   useEffect(() => {
     const onReturn = () => {
       if (document.visibilityState === 'visible' && canResumeSync.current) syncRef.current();
@@ -214,19 +211,12 @@ export default function LeadManager() {
   // Date range counts once; search is shown separately
   const activeCount = Object.entries(filters).filter(([k, v]) => v && !['q', 'range', 'from', 'to'].includes(k)).length + (filters.from || filters.to ? 1 : 0);
   const advActive = Object.entries(filters).filter(([k, v]) => v && k !== 'q' && !QUICK.includes(k)).length;
-  const items = [...(data?.items || []), ...more.items];
-  useEffect(() => { try { sessionStorage.setItem('vq_lead_nav', JSON.stringify(items.map((l) => l._id))); } catch { /* */ } }, [data, more]); // eslint-disable-line react-hooks/exhaustive-deps
+  const items = data?.items || [];
+  useEffect(() => { try { sessionStorage.setItem('vq_lead_nav', JSON.stringify(items.map((l) => l._id))); } catch { /* */ } }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = data?.total || 0;
   const shown = COLUMNS.filter(c => cols.includes(c.key));
   const additional = shown.length - DEFAULT_COLS.length;
 
-  const loadMore = async () => {
-    setLoadingMore(true);
-    try {
-      const { data: d } = await api.get('/leads', { params: { ...params, page: more.page + 1 } });
-      setMore({ page: more.page + 1, items: [...more.items, ...d.items] });
-    } catch (e) { errMsg(e); } finally { setLoadingMore(false); }
-  };
   const toggleCol = (k) => {
     const next = cols.includes(k) ? cols.filter((x) => x !== k) : COLUMNS.map((c) => c.key).filter((x) => x === k || cols.includes(x));
     setCols(next);
@@ -420,22 +410,9 @@ export default function LeadManager() {
           </div>
         )}
 
-        {/* Footer: load more, total, rows */}
-        {data && total > 0 && (
-          <div className="grid grid-cols-1 items-center gap-2 border-t border-primary-50 px-4 py-2.5 text-[13px] text-ink-soft sm:grid-cols-3">
-            <span>Showing {items.length} of {total} leads</span>
-            <div className="flex justify-center">
-              {items.length < total
-                ? <Button size="sm" variant="secondary" loading={loadingMore} onClick={loadMore}><RefreshCw size={13} />Load More Leads</Button>
-                : <span className="text-xs text-ink-faint">All leads shown</span>}
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <label className="flex items-center gap-1.5">Show Rows
-                <select className="field !w-auto !py-1" value={limit} onChange={(e) => setLimit(Number(e.target.value))}>{[20, 50, 100, 200].map((n) => <option key={n}>{n}</option>)}</select>
-              </label>
-            </div>
-          </div>
-        )}
+        {/* Footer: total, rows, pages */}
+        {data && !error && total > 10 && <ServerPagination pager={pager} total={total}/>}
+        {data && !error && total > 0 && total <= 10 && <p className="border-t border-primary-50 px-4 py-2.5 text-[13px] text-ink-soft">{total} {total === 1 ? 'lead' : 'leads'}</p>}
       </div>
 
       <AddLead open={modal === 'add'} onClose={() => setModal('')} onSaved={(l) => { reload(); if (l?._id) nav(`/leads/${l._id}`); }} config={config} />

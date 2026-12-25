@@ -5,7 +5,7 @@ import {
   LogIn, Mail, MessageSquare, MessageCircle, PhoneCall, UserPlus, UserCheck, RefreshCcw, ArrowRightLeft, StickyNote,
   CalendarClock, PencilLine, FileText, CreditCard, FolderUp, CheckCircle2,
 } from 'lucide-react';
-import { Button } from '../../components/ui';
+import { Button, Pagination, usePaged } from '../../components/ui';
 
 
 /* ---------- what each activity means on the timeline ---------- */
@@ -118,13 +118,15 @@ function MessageBody({ body }: { body?: string }) {
 }
 
 export function TimelineList({ acts, lead, onDone, compact = false, empty = 'Nothing here yet' }: { compact?: boolean; acts: any[]; lead: any; onDone?: (a: any) => void; empty?: string }) {
+  const paged = usePaged(acts);
   if (!acts.length) return <p className="py-10 text-center text-sm text-ink-faint">{empty}</p>;
   return (
+    <>
     <ol className="relative">
-      {acts.map((a, i) => {
+      {paged.items.map((a, i) => {
         const Icon = a.meta?.event === 'login' ? LogIn : ICON[a.type] || StickyNote;
         const d = new Date(a.createdAt);
-        const startsDay = i === 0 || d.toDateString() !== new Date(acts[i - 1].createdAt).toDateString();
+        const startsDay = i === 0 || d.toDateString() !== new Date(paged.items[i - 1].createdAt).toDateString();
         const tone = COMM_TYPES.includes(a.type) ? 'bg-violet-50 text-violet-700'
           : a.type === 'call' || a.type === 'payment' ? 'bg-teal-50 text-teal-700'
           : a.type === 'note' || a.type === 'followup' ? 'bg-amber-50 text-amber-700'
@@ -152,6 +154,8 @@ export function TimelineList({ acts, lead, onDone, compact = false, empty = 'Not
         );
       })}
     </ol>
+    <Pagination paged={paged}/>
+    </>
   );
 }
 

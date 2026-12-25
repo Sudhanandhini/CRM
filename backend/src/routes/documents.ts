@@ -12,6 +12,7 @@ import { ah, allow, HttpError } from '../middleware/auth.js';
 import { upload, toFiles, UPLOAD_DIR, MAX_FILES } from '../middleware/upload.js';
 import { trashRoutes } from '../utils/trashRoutes.js';
 import { leadFolder } from '../utils/applications.js';
+import { correctionMessage, loginTemplatePreview, queryReplyMessage, verificationTemplatePreview } from '../utils/student.js';
 import { logActivity } from '../utils/leads.js';
 import { sendEmail, emailEnabled } from '../utils/notify.js';
 import { MANAGERS } from '../utils/permissions.js';
@@ -45,17 +46,35 @@ async function breadcrumb(folder: AnyDoc | null) {
 
 r.get('/folders', allow('admin', 'manager', 'counsellor'), ah(async (req, res) => {
   const parent = req.query.parent ? await folderFor(req, req.query.parent) : null;
-  let folders = await Folder.find({ parent: parent?._id || null }).populate('createdBy', 'name').sort({ name: 1 }).lean();
-  if (!isAdmin(req)) {
-    const mine = new Set((await Lead.find({ owner: req.user._id, _id: { $in: folders.map((f) => f.lead).filter(Boolean) } }).distinct('_id')).map(String));
-    folders = folders.filter((f) => !f.lead || mine.has(String(f.lead)));
+  const visible = isAdmin(req) ? {} : { lead: { $in: [null, ...await Lead.distinct('_id', { owner: req.user._id, deletedAt: null })] } };
+  const folders = await Folder.find({ parent: parent?._id || null, ...visible }).populate('createdBy', 'name').sort({ name: 1 }).lean<AnyDoc[]>();
+  const students = await Lead.find({ _id: { $in: folders.map(f => f.lead).filter(Boolean) } }).select('name phone leadNo').lean();
+  const profiles = new Map(students.map(s => [String(s._id), s]));
+
+  // Roll each accessible descendant up to its displayed folder, one query per level.
+  const totals = folders.map(() => ({ files: 0, subfolders: 0 }));
+  const branches = new Map(folders.map((f, i) => [String(f._id), totals[i]]));
+  const ids = folders.map(f => f._id);
+  let level = [...ids];
+  for (let depth = 0; level.length; depth++) {
+    const children = await Folder.find({ parent: { $in: level }, ...visible }).select('parent').lean();
+    level = [];
+    for (const child of children) {
+      const branch = branches.get(String(child.parent));
+      if (!branch || branches.has(String(child._id))) continue;
+      if (depth === 0) branch.subfolders++;
+      branches.set(String(child._id), branch);
+      ids.push(child._id);
+      level.push(child._id);
+    }
   }
-  const counts = await DocFile.aggregate([{ $match: { folder: { $in: folders.map((f) => f._id) } } }, { $group: { _id: '$folder', n: { $sum: 1 } } }]);
+  const counts = await DocFile.aggregate([{ $match: { folder: { $in: ids } } }, { $group: { _id: '$folder', n: { $sum: 1 } } }]);
+  for (const count of counts) branches.get(String(count._id))!.files += count.n;
   const files = parent ? await DocFile.find({ folder: parent._id }).populate('uploadedBy', 'name').sort({ createdAt: -1 }).lean() : [];
   res.json({
     folder: parent, path: await breadcrumb(parent), files,
-    folders: folders.map((f) => ({ ...f, files: counts.find((c) => String(c._id) === String(f._id))?.n || 0 })),
-    lead: parent?.lead ? await Lead.findById(parent.lead).select('name email phone').lean() : null,
+    folders: folders.map((f, i) => ({ ...f, ...totals[i], student: profiles.get(String(f.lead)) })),
+    lead: parent?.lead ? await Lead.findById(parent.lead).select('name email phone leadNo').lean() : null,
   });
 }));
 
@@ -138,7 +157,14 @@ r.post('/files/:id/email', allow('admin', 'manager', 'counsellor'), ah(async (re
 
 /* ---------------- templates and Word letters ---------------- */
 
-r.get('/templates', allow('admin', 'manager', 'counsellor'), ah(async (_req, res) => res.json({ items: await DocTemplate.find().sort({ name: 1 }).lean(), placeholders: PLACEHOLDERS })));
+r.get('/templates', allow('admin', 'manager', 'counsellor'), ah(async (_req, res) => res.json({
+  items: await DocTemplate.find().sort({ name: 1 }).lean(),
+  placeholders: PLACEHOLDERS,
+  loginEmail: loginTemplatePreview(),
+  verificationEmail: verificationTemplatePreview(),
+  correctionEmail: correctionMessage('{name}', '{applicationNo}', '{remarks}', '{applicationLink}'),
+  queryReplyEmail: queryReplyMessage('{name}', '{category}'),
+})));
 const tpl = (b) => ({ name: b.name, title: b.title, body: b.body });
 r.post('/templates', allow('admin', 'manager'), ah(async (req, res) => res.status(201).json(await DocTemplate.create(tpl(req.body)))));
 r.put('/templates/:id', allow('admin', 'manager'), ah(async (req, res) => {

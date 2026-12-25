@@ -62,29 +62,26 @@ function SidebarMenu({ item: [path, label, Icon], unread, close, expanded, toggl
   const isLeads = path === '/leads';
   const active = pathname === path || (isLeads && pathname.startsWith('/leads/'));
   const links = isLeads ? leads : sectionTabs(path, user);
-  const itemClass = `flex w-full items-center gap-3 rounded-md border-l-[3px] px-3 py-2 text-sm ${active
+  const itemClass = `flex w-full items-stretch rounded-md border-l-[3px] text-sm ${active
     ? 'border-sand bg-primary-600 font-medium text-white' : 'border-transparent text-primary-200 hover:bg-primary-600/60 hover:text-white'}`;
-  if (!links.length) {
-    return (
-      <Link to={path} onClick={close} aria-current={active ? 'page' : undefined} className={itemClass}>
-        <Icon size={17} strokeWidth={1.8} />{label}
-      </Link>
-    );
-  }
   const current = isLeads ? pathname : new URLSearchParams(search).get('tab');
   const selected = links.find(([key]) => key === current) || links[0];
   const id = (path.slice(1) || 'dashboard') + '-submenu';
 
   return (
     <div>
-      <button type="button" aria-expanded={expanded} aria-controls={id}
-        onClick={toggle}
-        className={itemClass}>
-        <Icon size={17} strokeWidth={1.8} />{label}
-        {path === '/notifications' && unread > 0 && <span className="rounded-full bg-sand px-1.5 text-xs font-bold text-primary">{unread > 99 ? '99+' : unread}</span>}
-        <ChevronDown size={16} className={`ml-auto transition-transform ${expanded ? 'rotate-180' : ''}`} />
-      </button>
-      <ul id={id} hidden={!expanded} className="my-1 ml-6 space-y-0.5 border-l border-white/20 pl-2">
+      <div className={itemClass}>
+        <Link to={path} onClick={close} aria-current={active && !links.length ? 'page' : undefined}
+          className="flex flex-1 items-center gap-3 py-2 pl-3">
+          <Icon size={17} strokeWidth={1.8} />{label}
+          {path === '/notifications' && unread > 0 && <span className="rounded-full bg-sand px-1.5 text-xs font-bold text-primary">{unread > 99 ? '99+' : unread}</span>}
+        </Link>
+        {links.length > 0 && <button type="button" aria-label={label + ' submenu'} aria-expanded={expanded} aria-controls={id}
+          onClick={toggle} className="grid w-10 place-items-center rounded-md hover:bg-white/10">
+          <ChevronDown size={16} className={`transition-transform ${expanded ? 'rotate-180' : ''}`} />
+        </button>}
+      </div>
+      {links.length > 0 && <ul id={id} hidden={!expanded} className="my-1 ml-6 space-y-0.5 border-l border-white/20 pl-2">
         {links.map(([key, title], i) => {
           const to = isLeads ? key : i === 0 ? path : path + '?tab=' + key;
           const chosen = active && selected[0] === key;
@@ -96,7 +93,7 @@ function SidebarMenu({ item: [path, label, Icon], unread, close, expanded, toggl
             </Link>
           </li>;
         })}
-      </ul>
+      </ul>}
     </div>
   );
 }
@@ -112,7 +109,7 @@ export default function Layout() {
   useEffect(() => {
     setOpen(false);
     setExpanded(section);
-  }, [loc.pathname, loc.search, section]);
+  }, [loc.key, section]);
   useEffect(() => {
     let alive = true;
     const poll = () => api.get('/notifications', { params: { limit: 1 } }).then((r) => alive && setUnread(r.data.unread)).catch(() => {});

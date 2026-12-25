@@ -4,6 +4,7 @@ import { CountFilter, LeadContact } from './LeadListControls';
 import { CalendarDays, CalendarClock, UserPlus, Clock, CreditCard, AlertCircle, RefreshCw, ExternalLink, CheckCircle2 } from 'lucide-react';
 import api from '../../api';
 import { useFetch, Card, Button, Modal, Field, Input, Loading, Empty, Pagination, usePaged, fmtDateTime, toast, errMsg } from '../../components/ui';
+import { DateFilter, DUE_PRESETS } from './filterControls';
 import { useIsManager, LeadNumber, LeadTabs, StageBadge, useLeadConfig } from './shared';
 
 const ago = (d: string) => {
@@ -15,7 +16,9 @@ const ago = (d: string) => {
 export default function LeadPending() {
   const manager = useIsManager();
   const { config } = useLeadConfig();
-  const { data, loading, error, reload } = useFetch<any>('/leads/pending');
+  const [dates, setDates] = useState({ from: '', to: '', range: '' });
+  const dated = !!(dates.from || dates.to);
+  const { data, loading, error, reload } = useFetch<any>('/leads/pending', { from: dates.from, to: dates.to });
   const [search, setSearch] = useState('');
   const [params, setParams] = useSearchParams();
   const [doneOf, setDoneOf] = useState<any>(null);
@@ -38,6 +41,11 @@ export default function LeadPending() {
   ];
   const section = sections.find(s => s.key === params.get('activity'))?.key ?? ['overdue', 'dueToday', 'untouched', 'upcoming', 'idle', 'paymentPending']
     .find(key => data?.counts[key]) ?? 'overdue';
+  const dateLabel = { untouched: 'Received', idle: 'Last activity', paymentPending: 'Submitted' }[section] || 'Due date';
+  const changeDates = (next: typeof dates) => {
+    setDates(next);
+    setParams({ activity: section }, { replace: true }); // stay on this list when its count changes
+  };
   const rows = data?.[section] || [];
   const term = search.trim().toLowerCase();
   const matches = !term ? rows : rows.filter(row => {
@@ -68,12 +76,16 @@ export default function LeadPending() {
             <Card pad={false}>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary-100 px-4 py-3">
                 <h2 className="text-base font-semibold">{sections.find(s => s.key === section)?.label}</h2>
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <DateFilter label={dateLabel} {...dates} presets={DUE_PRESETS} onChange={changeDates}/>
                 {!!rows.length && <Input type="search" aria-label="Search this list" className="min-w-0 sm:!w-64" placeholder="Search this list" value={search}
                   onChange={e => { setSearch(e.target.value); paged.setPage(0); }} />}
+                {dated && <Button size="sm" variant="ghost" onClick={() => changeDates({ from: '', to: '', range: '' })}>Clear dates</Button>}
+                </div>
               </div>
               {section === 'untouched' && !!data.counts.untouchedLate && <p className="bg-amber-50 px-4 py-2 text-sm text-amber-900">{data.counts.untouchedLate} waiting over {data.untouchedHours} hours</p>}
               {data.counts[section] > rows.length && <p className="px-4 py-2 text-xs text-ink-soft">Showing and searching the first {rows.length} of {data.counts[section]}.</p>}
-              {!rows.length ? <Empty title="All clear" hint="Nothing waiting in this list." /> : !matches.length && <Empty title="No matches in this list" action={<Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>}/>}
+              {!rows.length ? <Empty title={dated ? 'Nothing in this date range' : 'All clear'} hint={dated ? 'Try other dates or clear the date filter.' : 'Nothing waiting in this list.'} /> : !matches.length && <Empty title="No matches in this list" action={<Button variant="secondary" onClick={() => setSearch('')}>Clear search</Button>}/>}
               <div className="divide-y divide-primary-100">
                 {paged.items.map(row => {
                   const lead = row.lead || row;
@@ -91,6 +103,7 @@ export default function LeadPending() {
                       {manager && <p className="text-xs text-ink-soft">Owner · {lead.owner?.name || 'Unassigned'}</p>}
                       {section === 'untouched' && <p className={`text-xs ${waiting ? 'font-medium text-red-700' : 'text-ink-soft'}`}>Received {fmtDateTime(lead.createdAt)} · {ago(lead.createdAt)}</p>}
                       {section === 'idle' && <p className="text-xs">Last activity · {lead.lastActivityAt ? ago(lead.lastActivityAt) : 'Never'}</p>}
+                      {section === 'paymentPending' && lead.application?.submittedAt && <p className="text-xs text-ink-soft">Submitted · {fmtDateTime(lead.application.submittedAt)}</p>}
                     </div>
                     <div className="space-y-1.5 border-t border-primary-100 pt-3 sm:border-t-0 sm:pt-0 sm:border-l sm:border-primary-100 sm:pl-4">
                       <div className="flex flex-wrap items-center gap-2">

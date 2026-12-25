@@ -1,5 +1,5 @@
 import { sendUpload } from '../middleware/upload.js';
-import { applicationProgress, validName, validPhone } from '../utils/applicationProgress.js';
+import { applicationProgress, latestBirthDate, validName, validPhone } from '../utils/applicationProgress.js';
 import type { AnyDoc } from '../types.js';
 import { Router } from 'express';
 import crypto from 'crypto';
@@ -12,9 +12,10 @@ import User from '../models/User.js';
 import { ah, HttpError } from '../middleware/auth.js';
 import { upload, toFiles, UPLOAD_DIR, MAX_FILES } from '../middleware/upload.js';
 import { captureLead, mapPayload, logActivity, hashKey, appUrl } from '../utils/leads.js';
+import { DocFile } from '../models/Document.js';
 import { notifyUsers, sendEmail, emailEnabled } from '../utils/notify.js';
 import {
-  newToken, byToken, feeFor, nextApplicationNo, fileApplicantDocs, markPaid,
+  applicationLink, newToken, byToken, feeFor, nextApplicationNo, fileApplicantDocs, markPaid,
   razorpayOn, testPaymentsAllowed, razorpayOrder, verifyCheckout, verifyRazorpayWebhook,
 } from '../utils/applications.js';
 
@@ -120,10 +121,10 @@ async function formConfig() {
   const cfg = await LeadConfig.getMain();
   return {
     institution: INSTITUTION(), title: cfg.formTitle, intro: cfg.formIntro, open: cfg.formOpen,
-    fields: cfg.formFields, requiredDocs: cfg.requiredDocs, defaultFee: cfg.defaultFee,
+    fields: cfg.formFields, requiredDocs: cfg.requiredDocs, defaultFee: cfg.defaultFee, latestBirthDate: latestBirthDate(),
     programs: cfg.programs.filter((p) => p.active !== false).map((p) => ({ level: p.level, course: p.course, fee: p.fee })),
     payment: { gateway: razorpayOn() ? 'razorpay' : testPaymentsAllowed() ? 'test' : 'none', keyId: razorpayOn() ? process.env.RAZORPAY_KEY_ID : undefined },
-    maxFiles: MAX_FILES,
+    maxFiles: MAX_FILES, serverTime: new Date().toISOString(),
   };
 }
 
@@ -177,10 +178,10 @@ const editable = (app: AnyDoc) => {
   app.$where = { status: app.status, awaitingPayment: { $ne: true } };
 };
 
-function checkApplication(app: AnyDoc, cfg: AnyDoc, portal: boolean, beforeUpload = false) {
+function checkApplication(app: AnyDoc, cfg: AnyDoc, beforeUpload = false) {
   if (!validPhone(app.phone)) throw new HttpError(400, 'Enter exactly 10 digits for the mobile number.');
   if (!validName(app.name || '')) throw new HttpError(400, 'Enter a name without numbers or symbols.');
-  const { missing } = applicationProgress(app, cfg.formFields, cfg.requiredDocs, portal, beforeUpload);
+  const { missing } = applicationProgress(app, cfg.formFields, cfg.requiredDocs, beforeUpload);
   if (missing.length) throw new HttpError(400, `Please complete: ${missing.join(', ')}`);
 }
 
@@ -207,6 +208,8 @@ r.put('/apply/:token', ah(async (req, res) => {
   editable(app);
   for (const k of ['name', 'phone', 'level', 'course']) if (req.body[k] !== undefined) app[k] = String(req.body[k]).trim();
   if (req.body.answers && typeof req.body.answers === 'object') app.answers = { ...(app.answers || {}), ...req.body.answers };
+  // The server owns the declaration date, including when a draft is reopened.
+  if (app.answers) delete app.answers.declarationDate;
   if (req.body.level !== undefined || req.body.course !== undefined) app.fee = await feeFor(app.level, app.course);
   app.markModified('answers');
   await app.save();
@@ -217,7 +220,7 @@ r.post('/apply/:token/documents', ah(async (req, res, next) => {
   const app = res.locals.application;
   editable(app);
   res.locals.config = await LeadConfig.getMain();
-  if (res.locals.portal) checkApplication(app, res.locals.config, true, true);
+  if (res.locals.portal) checkApplication(app, res.locals.config, true);
   next();
 }), upload.array('files', MAX_FILES), ah(async (req, res) => {
   const { application: app, config: cfg } = res.locals;
@@ -257,6 +260,8 @@ r.delete('/apply/:token/documents/:index', ah(async (req, res) => {
   if (!doc) throw new HttpError(404, 'Document not found');
   app.documents.splice(i, 1);
   await app.save();
+  // A correction can remove a file already listed in the lead's folder.
+  await DocFile.updateMany({ source: 'applicant', path: doc.path }, { deletedAt: new Date() });
   await fs.unlink(path.join(UPLOAD_DIR, path.basename(doc.path))).catch(() => {});
   res.json(await view(app));
 }));
@@ -265,25 +270,19 @@ r.post('/apply/:token/submit', ah(async (req, res) => {
   const app = await byToken(req.params.token);
   editable(app);
   const cfg = await LeadConfig.getMain();
-  checkApplication(app, cfg, res.locals.portal);
+  checkApplication(app, cfg);
   if (req.body?.consent !== true) throw new HttpError(400, 'Confirm that you have reviewed the application and understand it will be locked.');
   app.submissionConsentAt = new Date();
+  if (cfg.formFields.some(f => f.key === 'declarationDate')) {
+    app.answers = { ...app.answers, declarationDate: app.submissionConsentAt.toISOString().slice(0, 10) };
+    app.markModified('answers');
+  }
 
   const wasCorrection = app.status === 'correction';
   if (!app.applicationNo) app.applicationNo = await nextApplicationNo();
   app.fee = await feeFor(app.level, app.course);
-  if (res.locals.portal && app.status === 'draft' && app.fee > 0 && app.payment.status !== 'paid') {
-    app.awaitingPayment = true;
-    app.payment.status = 'pending';
-    await app.save();
-    const lead = await Lead.findById(app.lead);
-    if (lead) {
-      lead.payment = 'pending';
-      await lead.save();
-      await logActivity(lead, 'application', 'Application completed, awaiting payment');
-    }
-    return res.json(await view(app));
-  }
+  app.awaitingPayment = false;
+  if (wasCorrection) app.reviewRemarks = undefined;
   app.status = 'submitted';
   app.submittedAt = new Date();
   if (app.payment?.status !== 'paid') app.payment = { ...(app.payment?.toObject?.() || {}), status: app.fee > 0 ? 'pending' : 'none' };
@@ -294,14 +293,14 @@ r.post('/apply/:token/submit', ah(async (req, res) => {
   if (lead) {
     const paid = app.payment.status === 'paid';
     Object.assign(lead, { stage: 'Submitted', subStage: paid ? 'Payment Done' : app.fee > 0 ? 'Payment Pending' : 'Payment Done', payment: paid ? 'paid' : app.fee > 0 ? 'pending' : 'none',
-      level: app.level || lead.level, course: app.course || lead.course });
+      ...(res.locals.portal ? {} : { level: app.level || lead.level, course: app.course || lead.course }) });
     await lead.save();
     await logActivity(lead, 'application', `${wasCorrection ? 'Corrected application resubmitted' : 'Application submitted'}: ${app.applicationNo}`, { meta: { applicationNo: app.applicationNo } });
     if (lead.owner) await notifyUsers([lead.owner], { title: `Application submitted: ${lead.name}`, body: `${app.applicationNo} | ${app.course || ''}`, link: `/leads/${lead._id}` });
   }
   if (cfg.emails?.applied) {
     await sendEmail(app.email, `Application received - ${app.applicationNo}`,
-      `Dear ${app.name},\n\nWe have received your application ${app.applicationNo} for ${[app.level, app.course].filter(Boolean).join(' ')}.${app.fee > 0 && app.payment.status !== 'paid' ? `\n\nPlease pay the application fee of Rs. ${app.fee.toLocaleString('en-IN')} to complete it:\n${appUrl()}/apply/${req.params.token}` : ''}\n\nRegards,\nAdmissions Team\n${INSTITUTION()}`).catch(() => false);
+      `Dear ${app.name},\n\nWe have received your application ${app.applicationNo} for ${[app.level, app.course].filter(Boolean).join(' ')}.${app.fee > 0 && app.payment.status !== 'paid' ? `\n\nPlease pay the application fee of Rs. ${app.fee.toLocaleString('en-IN')} using this link:\n${await applicationLink(app, req.params.token)}` : ''}\n\nRegards,\nAdmissions Team\n${INSTITUTION()}`).catch(() => false);
   }
   res.json(await view(app));
 }));
@@ -310,7 +309,7 @@ r.post('/apply/:token/submit', ah(async (req, res) => {
 
 r.post('/apply/:token/pay', ah(async (req, res) => {
   const app = await byToken(req.params.token);
-  if ((app.status === 'draft' && !app.awaitingPayment) || app.status === 'correction') throw new HttpError(400, 'Submit the application before paying');
+  if (!['submitted', 'approved'].includes(app.status)) throw new HttpError(400, 'Submit the application before paying');
   if (app.payment?.status === 'paid') throw new HttpError(400, 'The fee is already paid');
   if (!(app.fee > 0)) throw new HttpError(400, 'No fee is due for this application');
   if (razorpayOn()) {
@@ -327,7 +326,7 @@ r.post('/apply/:token/pay', ah(async (req, res) => {
 r.post('/apply/:token/pay/verify', ah(async (req, res) => {
   let app: AnyDoc = await byToken(req.params.token);
   if (app.payment?.status === 'paid') return res.json(await view(app));
-  if (!app.applicationNo || !(app.fee > 0) || (app.status === 'draft' && !app.awaitingPayment)) throw new HttpError(400, 'Complete the form before paying');
+  if (!['submitted', 'approved'].includes(app.status) || !app.applicationNo || !(app.fee > 0)) throw new HttpError(400, 'Complete the form before paying');
   if (razorpayOn()) {
     const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body;
     if (orderId !== app.payment?.orderId || !verifyCheckout(orderId, paymentId, signature)) throw new HttpError(400, 'Payment could not be verified. If money was deducted, it will be confirmed automatically or refunded');

@@ -1,11 +1,13 @@
 import { PrivateFile } from '../components/PrivateFile';
+import { DocumentPreview } from '../components/DocumentPreview';
 import { useSectionTab } from '../components/sectionTabs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Reply, Send, UserRound, Mail, MapPin, Paperclip, Phone, RefreshCw, Search } from 'lucide-react';
+import { ArrowUpRight, Eye, Reply, Send, UserRound, Mail, MapPin, Paperclip, Phone, RefreshCw, Search } from 'lucide-react';
+import { DateFilter } from './leads/filterControls';
 import { useAuth } from '../context/AuthContext';
 import api from '../api';
-import { Button, Empty, Input, Loading, PageHeader, Textarea, useFetch, toast, errMsg } from '../components/ui';
+import { Button, Empty, Input, Loading, PageHeader, Textarea, ServerPagination, usePageState, useFetch, toast, errMsg } from '../components/ui';
 
 interface StudentQuery {
   _id: string;
@@ -25,19 +27,22 @@ function QueryCard({ item, admin, reload }: { item: StudentQuery; admin: boolean
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const replies = item.meta.replies || [];
   const send = async () => {
     if (!draft.trim() || sending) return;
     setSending(true);
     try {
-      await api.post('/queries/' + item._id + '/replies', { body: draft.trim() });
+      const { data } = await api.post('/queries/' + item._id + '/replies', { body: draft.trim() });
       setOpen(false);
       setDraft('');
-      toast('Reply sent to My Queries in the student portal');
+      if (data.emailSent) toast('Reply posted in My Queries and email notification sent.');
+      else toast('Reply posted in My Queries. Email notification failed. Check the verified address and mail settings.', 'error');
       reload();
     } catch (e) { errMsg(e); } finally { setSending(false); }
   };
   const { student, meta, createdAt, body } = item;
+  const attachment = meta.attachment && { url: '/queries/' + item._id + '/attachment', name: meta.attachment.name, label: 'Query attachment' };
   const location = [student.city, student.state, student.country].filter(Boolean).join(', ');
   return <article className="grid overflow-hidden rounded-xl bg-white shadow-panel [overflow-wrap:anywhere] md:grid-cols-[minmax(245px,30%)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-2 border-b border-primary-100 bg-primary-50/50 p-5 text-sm md:border-b-0 md:border-r">
@@ -67,10 +72,15 @@ function QueryCard({ item, admin, reload }: { item: StudentQuery; admin: boolean
       </div>
       <p className="mt-1 text-sm text-ink-soft">{[meta.group, meta.form].filter(Boolean).join(' · ')}</p>
       <p className="mt-4 whitespace-pre-wrap leading-relaxed">{body}</p>
-      {meta.attachment && <PrivateFile className="mt-4 inline-flex max-w-full items-center gap-2 text-sm font-medium text-primary-500 hover:underline"
-        url={"/queries/" + item._id + "/attachment"} name={meta.attachment.name}>
-        <Paperclip size={15} className="shrink-0"/>{meta.attachment.name}
-      </PrivateFile>}
+      {attachment && <div className="mt-4 flex flex-wrap items-center gap-3">
+        {/\.(pdf|png|jpe?g)$/i.test(attachment.name) &&
+          <Button size="sm" variant="secondary" aria-label={'View ' + attachment.name} onClick={() => setViewing(true)}><Eye size={14}/>View</Button>}
+        <PrivateFile className="inline-flex min-w-0 max-w-full items-center gap-2 text-sm font-medium text-primary-500 hover:underline"
+          url={attachment.url} name={attachment.name}>
+          <Paperclip size={15} className="shrink-0"/>{attachment.name}
+        </PrivateFile>
+        {viewing && <DocumentPreview file={attachment} onClose={() => setViewing(false)}/>}
+      </div>}
       {replies.map((reply, i) => <div key={i} className="mt-4 rounded-xl bg-primary-50 p-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-1">
           <strong>{reply.author}</strong><time className="text-xs text-ink-soft">{timestamp(reply.createdAt)}</time>
@@ -84,7 +94,7 @@ function QueryCard({ item, admin, reload }: { item: StudentQuery; admin: boolean
               value={draft} disabled={sending} onChange={e => setDraft(e.target.value)} />
           </label>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-soft">
-            <span>Visible in the student’s My Queries section</span><span>{draft.length}/2000</span>
+            <span>The student will receive an email link to read your reply in My Queries.</span><span>{draft.length}/2000</span>
           </div>
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Button type="button" variant="secondary" disabled={sending} onClick={() => setOpen(false)}>Cancel</Button>
@@ -111,22 +121,17 @@ function QueryList({ group }: { group: string }) {
   const [groupStatus, setGroupStatus] = useState('all');
   const status = group ? groupStatus : value;
   const [search, setSearch] = useState('');
-  const [paging, setPaging] = useState({ status, page: 1 });
-  const params = { q: search, page: paging.status === status ? paging.page : 1, status: status === 'all' ? '' : status };
-  const { data, loading, error, reload } = useFetch<{ items: StudentQuery[]; total: number; pageSize: number }>(admin ? '/queries' : '/queries/assigned', { ...params, group });
+  const [dates, setDates] = useState({ from: '', to: '', range: '' });
+  const params = { q: search, status: status === 'all' ? '' : status, from: dates.from, to: dates.to };
+  const filtered = !!(params.q || params.from || params.to);
+  const pager = usePageState(params);
+  const { data, loading, error, reload } = useFetch<{ items: StudentQuery[]; total: number }>(admin ? '/queries' : '/queries/assigned',
+    { ...params, group, page: pager.page + 1, limit: pager.size });
   useEffect(() => {
     window.addEventListener('focus', reload);
     return () => window.removeEventListener('focus', reload);
   }, [reload]);
-  const pages = data ? Math.ceil(data.total / data.pageSize) : 0;
-  useEffect(() => {
-    if (paging.status !== status) setPaging({ status, page: 1 });
-    else if (data && !loading && !error && paging.page > Math.max(1, pages)) setPaging({ status, page: Math.max(1, pages) });
-  }, [data, loading, error, paging, status, pages]);
-  const go = (page: number) => {
-    setPaging({ status, page });
-    window.scrollTo(0, 0);
-  };
+  useEffect(() => { window.scrollTo(0, 0); }, [pager.page]);
   return <>
     <PageHeader title={group || (admin ? 'Student Queries' : 'Assigned queries')}
       subtitle={admin ? 'Review questions and reply directly in the student portal.' : 'Questions from students assigned to you. Admissions staff send replies.'}
@@ -137,24 +142,23 @@ function QueryList({ group }: { group: string }) {
           <button key={key} aria-pressed={status === key} onClick={() => group ? setGroupStatus(key) : select(key)}
             className={`rounded-lg px-3 py-2 text-sm font-medium ${status === key ? 'bg-primary text-white' : 'text-ink-soft hover:bg-primary-50'}`}>{key === 'all' ? 'All' : label}</button>)}
       </div>
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+      <DateFilter label="Submitted" {...dates} onChange={setDates}/>
       <form className="flex w-full flex-wrap items-center gap-2 sm:w-auto" onSubmit={e => {
         e.preventDefault();
-        setSearch(text.trim()); setPaging({ status, page: 1 });
+        setSearch(text.trim());
       }}>
       <Input type="search" className="min-w-0 sm:!w-72" placeholder="Student, lead no., owner or question" aria-label="Search student queries"
         maxLength={150} value={text} onChange={e => setText(e.target.value)}/>
       <Button type="submit" disabled={loading}><Search size={16}/>Search</Button>
-      {params.q && <Button type="button" variant="ghost" onClick={() => { setText(''); setSearch(''); setPaging({ status, page: 1 }); }}>Clear</Button>}
+      {filtered && <Button type="button" variant="ghost" onClick={() => { setText(''); setSearch(''); setDates({ from: '', to: '', range: '' }); }}>Clear</Button>}
       </form>
+      </div>
     </div>
     {data && !error && <p aria-live="polite" className="mb-3 text-sm font-medium text-ink-soft">{data.total} {data.total === 1 ? 'query' : 'queries'}</p>}
     {error ? <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">{error}</p>
-      : loading && !data ? <Loading/> : !data?.items.length ? <Empty title={params.q || params.status ? 'No matching queries' : 'No student queries yet'} />
+      : loading && !data ? <Loading/> : !data?.items.length ? <Empty title={filtered || params.status ? 'No matching queries' : 'No student queries yet'} />
       : <div className="space-y-4">{data.items.map(item => <QueryCard key={item._id} item={item} admin={admin} reload={reload}/>)}</div>}
-    {!error && (pages > 1 || params.page > 1) && <nav aria-label="Query pages" className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm">
-      <Button size="sm" variant="secondary" disabled={loading || params.page === 1} onClick={() => go(params.page - 1)}>Previous</Button>
-      Page {params.page} of {pages}
-      <Button size="sm" variant="secondary" disabled={loading || params.page >= pages} onClick={() => go(params.page + 1)}>Next</Button>
-    </nav>}
+    {!error && data && <ServerPagination pager={pager} total={data.total} className="mt-4 rounded-xl bg-white shadow-panel"/>}
   </>;
 }

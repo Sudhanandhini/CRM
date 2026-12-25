@@ -11,7 +11,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import api from '../../api';
 import {
-  useFetch, Button, Modal, Field, Input, Textarea, Select, Loading, Empty, Badge, StatusBadge, FilePicker,
+  useFetch, Button, Modal, Field, Input, Textarea, Select, Loading, Empty, Badge, StatusBadge, FilePicker, Pagination, usePaged,
   fmtDate, fmtDateTime, inr, toast, errMsg,
 } from '../../components/ui';
 import { LeadTabs, useLeadConfig, useIsManager, CALL_OUTCOMES, waLink } from './shared';
@@ -62,6 +62,7 @@ function CommunicationSummary({ messages }: { messages: any[] }) {
 
 function LeadDocuments({ lead, onChange }: { lead: any; onChange: () => void }) {
   const { data, loading, reload } = useFetch<any>(`/documents/lead/${lead._id}`);
+  const paged = usePaged<any>(data?.files);
   const templates = useFetch<any>('/documents/templates');
   const [files, setFiles] = useState<File[]>([]);
   const [tpl, setTpl] = useState('');
@@ -87,8 +88,9 @@ function LeadDocuments({ lead, onChange }: { lead: any; onChange: () => void }) 
   return (
     <div className="space-y-5">
       {!data.files.length ? <Empty title="No documents yet" hint="Applicant uploads from Form Desk land here automatically." /> : (
-        <ul className="divide-y divide-primary-50 rounded-md border border-primary-100">
-          {data.files.map((f) => (
+        <div className="rounded-md border border-primary-100">
+        <ul className="divide-y divide-primary-50">
+          {paged.items.map((f) => (
             <li key={f._id} className="flex flex-wrap items-center gap-3 px-3 py-2">
               <FileText size={16} className="shrink-0 text-primary-400" />
               <PrivateFile url={"/documents/files/" + f._id + "/download"} name={f.name} className="min-w-0 flex-1 truncate text-sm font-medium text-primary-500 hover:underline">{f.name}</PrivateFile>
@@ -98,6 +100,8 @@ function LeadDocuments({ lead, onChange }: { lead: any; onChange: () => void }) 
             </li>
           ))}
         </ul>
+        <Pagination paged={paged}/>
+        </div>
       )}
       <div className="grid gap-4 md:grid-cols-2">
         <div>
@@ -417,11 +421,13 @@ export default function LeadDetails() {
                   <div className="grid gap-x-6 sm:grid-cols-2 2xl:grid-cols-3">
                     {info('Registered Name', lead.name)}{info('Registered Mobile', lead.phone)}{info('Registered Email', lead.email)}
                     {info('Country', lead.country)}{info('State', lead.state)}{info('City', lead.city)}
-                    {info('Program', lead.level)}{info('Course', lead.course)}{info('Lead Stage', `${lead.stage} / ${lead.subStage || 'NA'}`)}
+                    {info('Program', lead.course)}{info('Level', lead.level)}{info('Lead Stage', `${lead.stage} / ${lead.subStage || 'NA'}`)}
+                    {(portal?.profileCompletedAt || lead.extra?.qualification) && info('Academic qualification', portal?.qualification ?? lead.extra?.qualification)}
+                    {(portal?.profileCompletedAt || lead.extra?.alternate) && info('Alternate mobile number', portal?.alternate ?? lead.extra?.alternate)}
                     {info('Publisher', lead.source)}{info('Traffic Channel', lead.medium)}{info('Campaign', lead.campaign)}
                     {info('Form', lead.formName)}{info('Landing Page', lead.landingPage)}{info('Remark', lead.remark)}
                     {info('Registered On', fmtDateTime(lead.createdAt))}{info('Enquiries', lead.enquiries > 1 ? `${lead.enquiries} (last ${fmtDateTime(lead.lastEnquiryAt)})` : '1')}
-                    {lead.extra && Object.entries(lead.extra).slice(0, 15).map(([k, v]) => <div key={k}>{info(k, String(v))}</div>)}
+                    {lead.extra && Object.entries(lead.extra).filter(([key]) => !['qualification', 'alternate'].includes(key)).slice(0, 15).map(([k, v]) => <div key={k}>{info(k, String(v))}</div>)}
                   </div>
                   {app && (
                     <div>

@@ -117,17 +117,28 @@ export const DATE_PRESETS: Record<string, () => [string, string]> = {
   'This Month': () => { const t = new Date(); return [ymd(new Date(t.getFullYear(), t.getMonth(), 1)), ymd(t)]; },
   'Last Month': () => { const t = new Date(); return [ymd(new Date(t.getFullYear(), t.getMonth() - 1, 1)), ymd(new Date(t.getFullYear(), t.getMonth(), 0))]; },
 };
+/** For lists with due dates, which also look ahead. */
+export const DUE_PRESETS: Record<string, () => [string, string]> = {
+  Today: DATE_PRESETS.Today,
+  Tomorrow: () => { const t = addDays(new Date(), 1); return [ymd(t), ymd(t)]; },
+  'Next 7 Days': () => [ymd(new Date()), ymd(addDays(new Date(), 6))],
+  'Next 30 Days': () => [ymd(new Date()), ymd(addDays(new Date(), 29))],
+  Yesterday: DATE_PRESETS.Yesterday,
+  'Last 7 Days': DATE_PRESETS['Last 7 Days'],
+  'Last 30 Days': DATE_PRESETS['Last 30 Days'],
+};
 const short = (s: string) => (s ? s.split('-').reverse().slice(0, 2).join('/') : '');
 
 /** Date range filter with quick presets. `range` holds the preset name so saved views stay relative ("Today" stays today). */
-export function DateFilter({ label, from, to, range, onChange }: { label: string; from: string; to: string; range: string; onChange: (v: { from: string; to: string; range: string }) => void }) {
+export function DateFilter({ label, from, to, range, onChange, presets = DATE_PRESETS }: { presets?: typeof DATE_PRESETS; label: string; from: string; to: string; range: string; onChange: (v: { from: string; to: string; range: string }) => void }) {
   const [open, setOpen] = useState(false);
   const [p, setP] = useState({ range, from, to });
   const ref = usePopover(open, () => setOpen(false));
   const toggle = () => { if (!open) setP({ range: range || (from || to ? 'Custom Range' : ''), from, to }); setOpen(!open); };
   const text = range && range !== 'Custom Range' ? range : from || to ? `${short(from) || '…'} - ${short(to) || '…'}` : 'Select Here';
   const apply = () => {
-    if (p.range && DATE_PRESETS[p.range]) { const [f, t] = DATE_PRESETS[p.range](); onChange({ from: f, to: t, range: p.range }); }
+    if (p.range && presets[p.range]) { const [f, t] = presets[p.range](); onChange({ from: f, to: t, range: p.range }); }
+    else if (p.from && p.to && p.from > p.to) onChange({ from: p.to, to: p.from, range: 'Custom Range' }); // entered in reverse
     else onChange({ from: p.from, to: p.to, range: p.from || p.to ? 'Custom Range' : '' });
     setOpen(false);
   };
@@ -137,7 +148,7 @@ export function DateFilter({ label, from, to, range, onChange }: { label: string
       {open && (
         <div className="absolute left-0 z-40 mt-1 w-56 rounded-lg bg-white shadow-xl ring-1 ring-primary-100">
           <ul className="p-1.5">
-            {[...Object.keys(DATE_PRESETS), 'Custom Range'].map((k) => (
+            {[...Object.keys(presets), 'Custom Range'].map((k) => (
               <li key={k}>
                 <button type="button" onClick={() => setP({ ...p, range: k })}
                   className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-[14px] ${p.range === k ? 'bg-blue-50 font-medium text-blue-700 ring-1 ring-blue-200' : 'text-ink-soft hover:bg-canvas'}`}>
