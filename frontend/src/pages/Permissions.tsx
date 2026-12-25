@@ -38,7 +38,7 @@ export default function Permissions() {
       <PageHeader title={value === 'all' ? 'Permissions' : `Permissions · ${label}`} subtitle="Give a role full Super Admin access to a section. Unticked, the role keeps its usual access shown in grey."
         actions={<Button onClick={save} loading={busy} disabled={!changed}>Save changes</Button>} />
       {loading || !perm ? <Loading /> : (
-        <Card pad={false}>
+        <Card pad={false} className="stack-table">
           <Table rows={SECTIONS.map((s) => ({ ...s, _id: s.key }))} columns={[
             { label: 'Section', render: (s) => <><p className="font-medium">{s.label}</p><p className="max-w-sm text-xs text-ink-faint">With full access: {s.grants}</p></> },
             ...ROLES.filter(r => value === 'all' || r.value === value).map((r) => ({
@@ -46,7 +46,7 @@ export default function Permissions() {
               render: (s) => (
                 <label className="flex items-start gap-2 text-sm">
                   <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[#062a52]" checked={perm[r.value].includes(s.key)} onChange={() => toggle(r.value, s.key)} />
-                  <span><span className="font-medium">Full access</span><span className="block text-xs text-ink-faint">Usual: {s[r.value]}</span></span>
+                  <span><span className="font-medium"><span className="md:hidden">{r.label}: </span>Full access</span><span className="block text-xs text-ink-faint">Usual: {s[r.value]}</span></span>
                 </label>
               ),
             })),

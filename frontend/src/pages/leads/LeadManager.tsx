@@ -389,7 +389,7 @@ export default function LeadManager() {
                           </div>
                           <span className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
                             {l.enquiries > 1 && <Link to={`/leads/duplicates?q=${l.leadNo}`} className="mr-1 rounded bg-sand-100 px-1.5 py-1 text-xs text-sand-600 hover:underline" title="View repeat enquiries">×{l.enquiries}</Link>}
-                            <Menu align="left" button={(toggle) => <button type="button" onClick={toggle} className="rounded p-1 text-ink-soft hover:bg-primary-50" aria-label={`Actions for ${l.name}`}><MoreVertical size={16} /></button>}>
+                            <Menu align="left" button={(toggle) => <button type="button" onClick={toggle} className="rounded p-2.5 text-ink-soft hover:bg-primary-50 lg:p-1" aria-label={`Actions for ${l.name}`}><MoreVertical size={16} /></button>}>
                               {(close) => <>
                                 <MenuItem onClick={() => { close(); openLeadTab(l._id); }}><ExternalLink size={14} />Open lead</MenuItem>
                                 {l.phone && <MenuItem onClick={() => { close(); window.location.href = `tel:${l.phone}`; }}><Phone size={14} />Call {l.phone}</MenuItem>}

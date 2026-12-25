@@ -18,7 +18,7 @@ export default function Profile() {
     e.preventDefault();
     if (pw.newPassword !== pw.confirm) return toast('New passwords do not match', 'error');
     setBusy('w');
-    try { await api.put('/auth/password', pw); toast('Password changed'); setPw({ currentPassword: '', newPassword: '', confirm: '' }); }
+    try { await api.put('/auth/password', pw); toast('Password changed'); setUser((u) => u && { ...u, mustChangePassword: false }); setPw({ currentPassword: '', newPassword: '', confirm: '' }); }
     catch (err) { errMsg(err); } finally { setBusy(''); }
   };
 

@@ -43,7 +43,7 @@ export default function Backups() {
       <section className="flex flex-wrap items-center gap-4 rounded-xl bg-primary p-5 text-white">
         <Database size={26} aria-hidden />
         <div className="min-w-0 flex-1 basis-48" role="status">
-          <h2 className="font-semibold">{data.running || busy === 'create' ? 'Backup in progress' : data.failed ? 'Backup needs attention' : ready ? 'Today’s backup is ready' : 'Waiting for today’s backup'}</h2>
+          <h2 className="font-semibold text-white">{data.running || busy === 'create' ? 'Backup in progress' : data.failed ? 'Backup needs attention' : ready ? 'Today’s backup is ready' : 'Waiting for today’s backup'}</h2>
           <p className="mt-1 text-sm text-white/80">{data.failed ? 'Check server storage and the backup key. Automatic retries run every 15 minutes.' : 'Runs at midnight IST or when the server starts.'}</p>
         </div>
         {(!ready || data.failed) && <Button variant="secondary" loading={data.running || busy === 'create'} disabled={!!busy} onClick={() => run()}>{data.failed ? 'Retry' : 'Back up now'}</Button>}

@@ -5,7 +5,7 @@ import { sectionTabs } from './sectionTabs';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import {
   ChevronDown, DatabaseBackup,
-  LayoutDashboard, Users, FileSpreadsheet, Bell, Menu, X, LogOut, UserCircle, ShieldCheck, Target, ClipboardCheck, FolderOpen, MessagesSquare, type LucideIcon,
+  LayoutDashboard, Users, FileSpreadsheet, Bell, Menu, X, LogOut, UserCircle, ShieldCheck, ShieldAlert, Target, ClipboardCheck, FolderOpen, MessagesSquare, type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api';
@@ -15,7 +15,7 @@ const NAV: Record<string, NavItem[]> = {
   admin: [
     ['/', 'Dashboard', LayoutDashboard], ['/leads', 'Leads', Target], ['/formdesk', 'Admission Forms', ClipboardCheck], ['/documents', 'Documents', FolderOpen],
     ['/queries', 'Queries', MessagesSquare], ['/reports', 'Reports', FileSpreadsheet], ['/users', 'Users', Users], ['/permissions', 'Permissions', ShieldCheck],
-    ['/backups', 'Backups', DatabaseBackup],
+    ['/backups', 'Backups', DatabaseBackup], ['/security', 'Security', ShieldAlert],
   ],
   manager: [
     ['/', 'Dashboard', LayoutDashboard], ['/leads', 'Leads', Target], ['/formdesk', 'Admission Forms', ClipboardCheck], ['/documents', 'Documents', FolderOpen],
@@ -122,10 +122,10 @@ export default function Layout() {
   const links = navFor(user);
   return (
     <div className="min-h-screen xl:flex">
-      <aside className={`fixed inset-y-0 left-0 z-40 flex h-screen w-64 shrink-0 flex-col bg-primary text-primary-100 transition-transform xl:sticky xl:top-0 xl:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-64 max-w-[85vw] shrink-0 flex-col bg-primary text-primary-100 transition-transform xl:sticky xl:top-0 xl:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="flex items-center justify-between px-6 pb-5 pt-6">
           <Link to="/"><Wordmark light /></Link>
-          <button className="text-primary-200 xl:hidden" onClick={() => setOpen(false)} aria-label="Close menu"><X size={20} /></button>
+          <button className="-m-3 p-3 text-primary-200 xl:hidden" onClick={() => setOpen(false)} aria-label="Close menu"><X size={20} /></button>
         </div>
         <p className="mx-6 mb-3 border-t border-primary-600 pt-3 text-xs text-primary-300">{ROLE_LABEL[user.role]}</p>
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
@@ -138,13 +138,13 @@ export default function Layout() {
         <button onClick={logout} className="mx-3 mb-2 flex items-center gap-3 rounded-md px-3 py-2 text-[14px] text-primary-200 hover:bg-primary-600/60 hover:text-white">
           <LogOut size={17} strokeWidth={1.8} />Sign out
         </button>
-        <DeveloperCredit className="border-t border-white/15" />
+        <DeveloperCredit className="border-t border-white/15 [@media(max-height:500px)]:hidden" />
       </aside>
       {open && <div className="fixed inset-0 z-30 bg-primary-900/40 xl:hidden" onClick={() => setOpen(false)} />}
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-primary-100 bg-white/95 px-4 backdrop-blur sm:px-6">
-          <button className="text-primary xl:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={22} /></button>
+          <button className="-ml-3 p-3 text-primary xl:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={22} /></button>
           <div className="hidden xl:block" />
           <div className="flex items-center gap-1">
             <Link to="/notifications" className="relative rounded-md p-2 text-primary hover:bg-primary-50" aria-label={`Notifications, ${unread} unread`}>
@@ -160,7 +160,7 @@ export default function Layout() {
             </Link>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 xl:px-8"><Outlet /></main>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 min-[1800px]:max-w-[1600px] py-6 sm:px-6 xl:px-8"><Outlet /></main>
         <DeveloperCredit className="xl:hidden" />
       </div>
     </div>

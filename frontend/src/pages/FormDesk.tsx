@@ -235,7 +235,7 @@ function FormSettings({ settings, draft, setDraft: setC }: {
               <p className="mb-2 text-xs text-ink-faint">Only add documents that have no upload field below.</p>
               <div className="flex flex-wrap gap-2">
                 {c.requiredDocs.map((d) => <span key={d} className="inline-flex items-center gap-1 rounded-md bg-primary-50 px-2 py-1 text-sm text-primary">{d}
-                  <button onClick={() => setC({ ...c, requiredDocs: c.requiredDocs.filter((x) => x !== d) })} aria-label={`Remove ${d}`} className="text-primary-300 hover:text-red-700">×</button></span>)}
+                  <button onClick={() => setC({ ...c, requiredDocs: c.requiredDocs.filter((x) => x !== d) })} aria-label={`Remove ${d}`} className="-my-1 -mr-2 px-2.5 py-1 text-primary-300 hover:text-red-700">×</button></span>)}
               </div>
               <div className="mt-2 flex gap-2"><Input aria-label="Extra document" value={doc} onChange={(e) => setDoc(e.target.value)} placeholder="e.g. Transfer certificate" />
                 <Button variant="secondary" disabled={!doc.trim()} onClick={() => { setC({ ...c, requiredDocs: [...new Set([...c.requiredDocs, doc.trim()])] }); setDoc(''); }}>Add</Button></div>
@@ -253,7 +253,7 @@ function FormSettings({ settings, draft, setDraft: setC }: {
                 <Input className="col-span-2 sm:col-span-1" value={p.course || ''} onChange={(e) => setProg(i, { course: e.target.value })} placeholder="Course" aria-label="Course" />
                 <label className="min-w-0"><span className="text-xs sm:hidden">Fee (₹)</span><Input type="number" min={0} value={Number.isNaN(p.fee) ? '' : p.fee} onChange={e => setProg(i, { fee: e.target.valueAsNumber })} aria-label="Fee" /></label>
                 <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="h-4 w-4 accent-[#062a52]" checked={p.active !== false} onChange={(e) => setProg(i, { active: e.target.checked  })} />{p.active !== false ? 'Open' : 'Closed'}</label>
-                <button onClick={() => setC({ ...c, programs: c.programs.filter((_, j) => j !== i) })} className="p-1 text-ink-faint hover:text-red-700" aria-label={`Remove ${p.course || "program"}`}><Trash2 size={14} /></button>
+                <button onClick={() => setC({ ...c, programs: c.programs.filter((_, j) => j !== i) })} className="p-2.5 text-ink-faint hover:text-red-700 lg:p-1" aria-label={`Remove ${p.course || "program"}`}><Trash2 size={14} /></button>
               </div>
             ))}
           </div>
@@ -381,7 +381,7 @@ export default function FormDesk() {
           </div>
           <Card pad={false}>
             <div className="flex flex-wrap items-center gap-2 border-b border-primary-100 p-3">
-              <div className="relative min-w-0 basis-full md:flex-1">
+              <div className="relative min-w-0 basis-full lg:flex-1">
                 <Search size={16} className="absolute left-3 top-3 text-ink-soft"/>
                 <Input type="search" aria-label="Search applications" className="!pl-9" placeholder="Name, email, phone or application no." value={f.q} onChange={e => setF({ ...f, q: e.target.value })}/>
               </div>

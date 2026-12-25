@@ -9,7 +9,7 @@ import { Folder, DocFile, DocTemplate, PLACEHOLDERS } from '../models/Document.j
 import Lead from '../models/Lead.js';
 import Application from '../models/Application.js';
 import { ah, allow, HttpError } from '../middleware/auth.js';
-import { upload, toFiles, UPLOAD_DIR, MAX_FILES } from '../middleware/upload.js';
+import { uploadFiles, toFiles, UPLOAD_DIR } from '../middleware/upload.js';
 import { trashRoutes } from '../utils/trashRoutes.js';
 import { leadFolder } from '../utils/applications.js';
 import { correctionMessage, loginTemplatePreview, queryReplyMessage, verificationTemplatePreview } from '../utils/student.js';
@@ -118,7 +118,7 @@ r.get('/files/:id/download', allow('admin', 'manager', 'counsellor'), ah(async (
   sendUpload(res, { path: file.path, name: file.name });
 }));
 
-r.post('/files', allow('admin', 'manager', 'counsellor'), upload.array('files', MAX_FILES), ah(async (req, res) => {
+r.post('/files', allow('admin', 'manager', 'counsellor'), uploadFiles('files'), ah(async (req, res) => {
   const files = (req.files as Express.Multer.File[]) || [];
   if (!files.length) throw new HttpError(400, 'Choose files to upload');
   const folder = await folderFor(req, req.body.folder);
@@ -168,7 +168,7 @@ r.get('/templates', allow('admin', 'manager', 'counsellor'), ah(async (_req, res
 const tpl = (b) => ({ name: b.name, title: b.title, body: b.body });
 r.post('/templates', allow('admin', 'manager'), ah(async (req, res) => res.status(201).json(await DocTemplate.create(tpl(req.body)))));
 r.put('/templates/:id', allow('admin', 'manager'), ah(async (req, res) => {
-  const t = await DocTemplate.findByIdAndUpdate(req.params.id, tpl(req.body), { new: true, runValidators: true });
+  const t = await DocTemplate.findByIdAndUpdate(req.params.id, tpl(req.body), { returnDocument: 'after', runValidators: true });
   if (!t) throw new HttpError(404, 'Template not found');
   res.json(t);
 }));

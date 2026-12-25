@@ -160,7 +160,7 @@ export default function LeadAnalytics() {
         : error ? <Card><p className="mb-2 text-sm text-red-800">Could not load analytics. {error}</p><Button onClick={reload}>Retry</Button></Card>
         : loading || !data ? <Loading /> : (
         <div>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(4,minmax(0,1fr))_minmax(190px,1.4fr)] [&>div:last-child]:col-span-2 md:[&>div:last-child]:col-span-1 [&>div]:[overflow-wrap:anywhere]">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(4,minmax(0,1fr))_minmax(190px,1.4fr)] [&>div:last-child]:col-span-2 lg:[&>div:last-child]:col-span-1 [&>div]:[overflow-wrap:anywhere]">
             <Metric icon={Users} label="New leads" value={data.total} note={`${data.bySource.length} ${data.bySource.length === 1 ? 'source' : 'sources'}`} accent="bg-blue-50 text-blue-700" />
             <Metric icon={PhoneCall} label="Contacted" value={f.contacted} note={`${pct(f.contacted, f.total)} of leads`} accent="bg-indigo-50 text-indigo-700" />
             <Metric icon={FileCheck2} label="Applied" value={f.applied} note={`${pct(f.applied, f.total)} conversion`} accent="bg-violet-50 text-violet-700" />

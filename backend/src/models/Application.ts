@@ -30,6 +30,7 @@ const applicationSchema = new mongoose.Schema({
   payment: {
     status: { type: String, enum: ['none', 'pending', 'paid', 'failed'], default: 'none' },
     orderId: String,
+    orderIds: { type: [String], default: undefined }, // every checkout opened; any of them can be the one that is paid
     txnId: String,
     receiptNo: String,
     mode: String,

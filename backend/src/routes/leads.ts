@@ -9,7 +9,7 @@ import LeadConfig, { DEFAULT_FORM_FIELDS } from '../models/LeadConfig.js';
 import Application from '../models/Application.js';
 import User from '../models/User.js';
 import { ah, allow, HttpError } from '../middleware/auth.js';
-import { upload } from '../middleware/upload.js';
+import { uploadSheet } from '../middleware/upload.js';
 import { trashRoutes } from '../utils/trashRoutes.js';
 import { sendEmail, sendSms, emailEnabled } from '../utils/notify.js';
 import { sendExcel, fmtDate } from '../utils/excel.js';
@@ -78,9 +78,11 @@ const publicConfig = (cfg: AnyDoc) => {
   return { ...o, owners: o.owners.filter(owner => owner.user), apiKeys: (o.apiKeys || []).map(({ hash, ...k }) => k), emailEnabled: emailEnabled(), appUrl: appUrl(), formTemplate: DEFAULT_FORM_FIELDS };
 };
 
-r.get('/config', allow('admin', 'manager', 'counsellor', 'accounts'), ah(async (_req, res) => {
+r.get('/config', allow('admin', 'manager', 'counsellor', 'accounts'), ah(async (req, res) => {
   const cfg = await (await LeadConfig.getMain()).populate([{ path: 'owners.user', select: OWNER_SEL }, { path: 'rules.owners', select: 'name' }]);
-  res.json(publicConfig(cfg));
+  const config = publicConfig(cfg);
+  // Integration keys and assignment rules are only for the people who manage them.
+  res.json(isManager(req) ? config : { ...config, apiKeys: [], rules: [] });
 }));
 
 const CONFIG_KEYS = ['owners', 'rules', 'stages', 'sources', 'untouchedHours', 'noActivityDays', 'emails', 'formTitle', 'formIntro', 'formOpen', 'formFields', 'requiredDocs', 'programs', 'defaultFee'];
@@ -452,7 +454,7 @@ async function readSheet(file: Express.Multer.File): Promise<AnyDoc[]> {
   return rows;
 }
 
-r.post('/import', allow('admin', 'manager'), upload.single('file'), ah(async (req, res) => {
+r.post('/import', allow('admin', 'manager'), uploadSheet('file'), ah(async (req, res) => {
   if (!req.file) throw new HttpError(400, 'Choose an Excel or CSV file');
   if (!/\.(xlsx|csv)$/i.test(req.file.originalname)) { await fs.unlink(req.file.path).catch(() => {}); throw new HttpError(400, 'Upload an .xlsx or .csv file'); }
   let rows: AnyDoc[];

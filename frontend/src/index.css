@@ -38,6 +38,22 @@
   .application-step label:has(> input:is([type=radio], [type=checkbox])) { min-height: 44px; }
 }
 
+/* Phones and touch screens. The staff sign-in page keeps its own design. */
+@media (max-width: 767px), (pointer: coarse) {
+  /* iPhones zoom the whole page when a field smaller than 16px is tapped. */
+  :is(input:not([type=checkbox], [type=radio], [type=file]), select, textarea):not(.login-page *) { font-size: 16px !important; }
+  /* Larger invisible touch area around small text links and icon buttons, without moving anything. */
+  main :is(a, button):not([class*="py-"], [class*=" p-"], [class^="p-"], [class*="h-"], .absolute, .login-page *) { position: relative; }
+  main :is(a, button):not([class*="py-"], [class*=" p-"], [class^="p-"], [class*="h-"], .absolute, .login-page *)::after { content: ''; position: absolute; inset: -8px -4px; }
+}
+/* Wide tables become a list of cards on phones. */
+@media (max-width: 767px) {
+  .stack-table :is(table, tbody, tr, td) { display: block; width: 100%; min-width: 0; }
+  .stack-table thead { display: none; }
+  .stack-table tbody tr { border-bottom: 1px solid #d9e3ef; padding: 12px 16px; }
+  .stack-table tbody tr td { border: 0; padding: 5px 0; }
+}
+
 .lead-compact { container: compact-leads / inline-size; }
 .lead-list th button { text-align: left; }
 @container compact-leads (max-width: 1010px) {
@@ -60,4 +76,37 @@
 @container compact-leads (min-width: 700px) and (max-width: 1010px) {
   .lead-list .lead-row { grid-template-columns: 36px 1fr 124px 1fr 1fr 1fr; }
   .lead-list .lead-row td:nth-child(2) { grid-column: span 4; }
+}
+
+/* Paper version of an application (components/ApplicationPrint.tsx) */
+.application-print { display: none; }
+@page { size: A4; margin: 12mm; }
+@media print {
+  body:has(> .application-print) { background: #fff; }
+  body:has(> .application-print) > :not(.application-print) { display: none !important; }
+  .application-print { display: block; color: #111; font-size: 10pt; line-height: 1.35; overflow-wrap: anywhere; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .application-print header { display: flex; justify-content: space-between; gap: 6mm; border-bottom: 2px solid #062a52; padding-bottom: 4mm; }
+  .application-print header > div:first-child { flex: 1; min-width: 0; }
+  .ap-institution { font-family: 'Source Serif 4', serif; font-size: 16pt; font-weight: 700; color: #062a52; }
+  .application-print h1 { font-size: 12pt; font-weight: 600; margin-bottom: 3mm; }
+  .ap-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 6mm; }
+  .ap-facts > div { display: grid; grid-template-columns: 28mm 1fr; }
+  .application-print dt { color: #555; font-size: 8.5pt; }
+  .application-print dd { font-weight: 600; }
+  .ap-photo { width: 32mm; height: 40mm; flex: none; object-fit: cover; border: 1px solid #999; }
+  .ap-empty { display: grid; place-items: center; color: #888; font-size: 9pt; }
+  .ap-note { margin-top: 3mm; border: 1px solid #d9a441; padding: 2mm 3mm; }
+  .ap-step { margin-top: 5mm; background: #062a52; color: #fff; font-size: 11pt; font-weight: 600; padding: 1.2mm 3mm; break-after: avoid; }
+  .application-print h3 { margin: 3mm 0 1mm; font-size: 10.5pt; font-weight: 600; border-bottom: 1px solid #c9b27c; break-after: avoid; }
+  .ap-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 5mm; }
+  .ap-grid > div { padding: 1.2mm 0; border-bottom: 1px solid #e3e3e3; break-inside: avoid; }
+  .ap-grid > .ap-wide { grid-column: 1 / -1; }
+  .application-print table { width: 100%; border-collapse: collapse; margin-top: 2mm; }
+  .application-print :is(th, td) { border: 1px solid #ccc; padding: 1.2mm 2mm; text-align: left; width: 50%; }
+  .application-print tr { break-inside: avoid; }
+  .ap-sign { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 8mm; min-height: 20mm; break-inside: avoid; }
+  .ap-sign > div { width: 65mm; text-align: center; }
+  .ap-sign span { display: block; border-top: 1px solid #333; padding-top: 1mm; font-size: 9pt; }
+  .ap-signature { max-height: 15mm; max-width: 60mm; margin: 0 auto 1mm; object-fit: contain; }
+  .ap-foot { margin-top: 3mm; font-size: 8pt; color: #666; }
 }

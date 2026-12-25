@@ -12,6 +12,7 @@ import Reports from './pages/Reports';
 import Profile from './pages/Profile';
 import Permissions from './pages/Permissions';
 import Backups from './pages/Backups';
+import Security from './pages/Security';
 import LeadManager from './pages/leads/LeadManager';
 import LeadDetails from './pages/leads/LeadDetails';
 import LeadPending from './pages/leads/LeadPending';
@@ -45,8 +46,9 @@ export default function App() {
   }
   if (!ready) return <Loading />;
   if (!user) {
-    return <Routes><Route path="/login" element={<Login />} /><Route path="*" element={<Navigate to="/login" replace />} /></Routes>;
+    return <Routes><Route path="/login" element={<div className="login-page contents"><Login /></div>} /><Route path="*" element={<Navigate to="/login" replace />} /></Routes>;
   }
+  if (user.mustChangePassword) return <main className="mx-auto max-w-5xl p-6"><p role="alert" className="mb-6 rounded-md bg-amber-50 px-4 py-3 text-amber-900">Your current password is too short for the live site. Choose a new one below to continue.</p><Profile /></main>;
   return (
     <Routes>
       <Route path="/login" element={<Navigate to="/" replace />} />
@@ -65,6 +67,7 @@ export default function App() {
         <Route path="users" element={<Guard section="users" roles={['admin', 'manager']}><UsersPage /></Guard>} />
         <Route path="permissions" element={<Guard roles={['admin']}><Permissions /></Guard>} />
         <Route path="backups" element={<Guard roles={['admin']}><Backups /></Guard>} />
+        <Route path="security" element={<Guard roles={['admin']}><Security /></Guard>} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/" replace />} />

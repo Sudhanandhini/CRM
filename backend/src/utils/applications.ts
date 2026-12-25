@@ -14,7 +14,7 @@ export const newToken = () => crypto.randomBytes(24).toString('base64url');
 
 /** VQ-2026-00001, from an atomic counter so two submissions never share a number. */
 export async function nextApplicationNo() {
-  const cfg = await LeadConfig.findOneAndUpdate({ key: 'main' }, { $inc: { appSeq: 1 } }, { new: true, upsert: true });
+  const cfg = await LeadConfig.findOneAndUpdate({ key: 'main' }, { $inc: { appSeq: 1 } }, { returnDocument: 'after', upsert: true });
   return `VQ-${new Date().getFullYear()}-${String(cfg.appSeq).padStart(5, '0')}`;
 }
 
@@ -116,7 +116,7 @@ export async function razorpayOrder(amountRupees: number, receipt: string, notes
   return data;
 }
 
-const safeEqual = (a: string, b: string) => {
+export const safeEqual = (a: string, b: string) => {
   const x = Buffer.from(a); const y = Buffer.from(b);
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
@@ -135,7 +135,7 @@ export async function markPaid(app: AnyDoc, { txnId, mode, orderId, token }: { t
   app.payment = { ...(app.payment?.toObject?.() || app.payment || {}), status: 'paid', txnId, mode: mode || 'Online', orderId: orderId || app.payment?.orderId,
     paidAt: new Date(), receiptNo: `RCPT-${Date.now().toString().slice(-8)}` };
   const paid = await Application.findOneAndUpdate({ _id: app._id, 'payment.status': { $ne: 'paid' } },
-    { $set: { payment: app.payment.toObject() } }, { new: true });
+    { $set: { payment: app.payment.toObject() } }, { returnDocument: 'after' });
   if (!paid) return Application.findById(app._id).orFail();
   app = paid;
   const lead = app.lead ? await Lead.findById(app.lead) : null;

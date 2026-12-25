@@ -77,7 +77,7 @@ export function Button({ variant = 'primary', size = 'md', loading, className = 
   const sz = size === 'sm' ? 'px-2.5 py-1.5 text-[13px]' : 'px-4 py-2 text-[14px]';
   return (
     <button {...p} disabled={loading || p.disabled}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${sz} ${VARIANTS[variant]} ${className}`}>
+      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${sz} ${VARIANTS[variant]} ${className}`}>
       {loading && <Loader2 size={15} className="animate-spin" />}{children}
     </button>
   );

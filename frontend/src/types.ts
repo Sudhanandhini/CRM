@@ -11,6 +11,8 @@ export interface User {
   actualRole?: Role;
   /** Sections the admin granted to this user's role. */
   access?: string[];
+  /** Signed in with a short or demo password on the live site: only the password page opens. */
+  mustChangePassword?: boolean;
   phone?: string;
   department?: string;
   designation?: string;

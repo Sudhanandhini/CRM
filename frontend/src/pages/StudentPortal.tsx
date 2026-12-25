@@ -196,7 +196,7 @@ export default function StudentPortal() {
       </div>
       <div className="-mx-6 -mb-6 mt-auto hidden pt-6 lg:block"><DeveloperCredit className="border-t border-white/15" /></div>
     </aside>
-    <main className="mx-auto w-full min-w-0 flex-1 p-5 lg:p-7">
+    <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 p-4 sm:p-5 lg:p-7">
       <header className="mb-6 flex items-center justify-between gap-2"><div className="min-w-0 [overflow-wrap:anywhere]"><h1 className="text-xl sm:text-2xl font-semibold text-primary">{tab}</h1><p className="mt-1 text-sm">Welcome, {profile.name.split(' ')[0]}</p></div>
         <div className="flex items-center gap-3">
           <button aria-label={applicationStatus === 'correction' ? 'View communications, 1 correction requested' : 'View communications'} className={outline + ' relative bg-white'} onClick={() => setTab('My Communication')}>
@@ -219,7 +219,7 @@ export default function StudentPortal() {
       )}
       {!ready && <div className="mb-5 flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><ShieldCheck size={19}/>Verify your email in My Profile to start your application.</div>}
       {tab === 'Dashboard' ? <StudentDashboard profile={profile} action={applicationButton} navigate={setTab}/> : tab === 'My Profile' ? <>
-        <form className="grid items-start gap-6 rounded-xl border border-primary-100 bg-white p-6 shadow-sm md:grid-cols-2" onSubmit={e => {e.preventDefault();if (app) start(); else saveProfile();}}>
+        <form className="grid items-start gap-6 rounded-xl border border-primary-100 bg-white p-4 shadow-sm sm:p-6 md:grid-cols-2" onSubmit={e => {e.preventDefault();if (app) start(); else saveProfile();}}>
           {field('name','Full name')}{emailField}
           <label className="grid gap-2 text-sm font-medium">Mobile number<input className={input} readOnly value={'+91 ' + profile.phone}/></label>
           <div className="grid gap-2 text-sm font-medium">

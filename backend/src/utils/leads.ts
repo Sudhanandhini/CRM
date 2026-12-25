@@ -99,13 +99,13 @@ export async function nextOwner(lead: AnyDoc): Promise<any> {
   if (rule) {
     const pool = rule.owners.filter((o) => live.has(String(o)) && onDuty.has(String(o)));
     const k = `ruleCursors.${rule._id}`;
-    const before = await LeadConfig.findOneAndUpdate({ key: 'main' }, { $inc: { [k]: 1 } }, { new: false }).lean<AnyDoc>();
+    const before = await LeadConfig.findOneAndUpdate({ key: 'main' }, { $inc: { [k]: 1 } }, { returnDocument: 'before' }).lean<AnyDoc>();
     const cur = before?.ruleCursors?.[String(rule._id)] || 0;
     return pool[cur % pool.length];
   }
   const pool = cfg.owners.filter((o) => o.active && live.has(String(o.user))).map((o) => o.user);
   if (!pool.length) return null;
-  const before = await LeadConfig.findOneAndUpdate({ key: 'main' }, { $inc: { cursor: 1 } }, { new: false }).lean<AnyDoc>();
+  const before = await LeadConfig.findOneAndUpdate({ key: 'main' }, { $inc: { cursor: 1 } }, { returnDocument: 'before' }).lean<AnyDoc>();
   return pool[(before?.cursor || 0) % pool.length];
 }
 

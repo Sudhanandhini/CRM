@@ -307,7 +307,7 @@ export default function LeadDetails() {
         <div className="min-w-0 space-y-4">
           <ol aria-label="Admission progress" className="flex overflow-x-auto rounded-2xl bg-white px-2 py-5 shadow-panel">
             {steps.map(([label, done], i) => (
-              <li key={label} className="relative flex min-w-[96px] flex-1 flex-col items-center gap-2 px-1 text-center text-xs font-medium sm:text-[13px]">
+              <li key={label} className="relative flex min-w-[60px] flex-1 flex-col items-center gap-2 text-center text-[11px] font-medium sm:min-w-[96px] sm:px-1 sm:text-[13px]">
                 {i > 0 && <span aria-hidden className={`absolute right-1/2 top-3.5 h-0.5 w-full ${done && steps[i - 1][1] ? 'bg-teal-500' : 'bg-slate-200'}`} />}
                 <span aria-hidden className={`relative z-[1] grid h-7 w-7 place-items-center rounded-full text-xs ring-4 ring-white ${done ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
                   {done ? <Check size={15} strokeWidth={3} /> : i + 1}

@@ -16,7 +16,7 @@ const LeadSequence = mongoose.model('LeadSequence', new mongoose.Schema({
 }, { versionKey: false }));
 
 async function reserveLeadNumbers(count: number) {
-  const counter = await LeadSequence.findByIdAndUpdate('leads', { $inc: { value: count } }, { upsert: true, new: true });
+  const counter = await LeadSequence.findByIdAndUpdate('leads', { $inc: { value: count } }, { upsert: true, returnDocument: 'after' });
   return counter.value! - count + 1;
 }
 const formatLeadNo = (n: number) => `LD-${String(n).padStart(6, '0')}`;
@@ -60,7 +60,7 @@ const leadSchema = new mongoose.Schema({
 leadSchema.index({ createdAt: -1 });
 leadSchema.index({ email: 1 });
 leadSchema.index({ owner: 1, stage: 1 });
-leadSchema.pre('save', function key(this: AnyDoc, next) { this.phoneKey = phoneKey(this.phone); next(); });
+leadSchema.pre('save', function key(this: AnyDoc) { this.phoneKey = phoneKey(this.phone); });
 leadSchema.plugin(softDelete);
 leadSchema.pre('save', async function (this: AnyDoc) {
   if (this.isNew) this.leadNo = formatLeadNo(await reserveLeadNumbers(1));

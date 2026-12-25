@@ -21,7 +21,7 @@ app.use(errorHandler);
 const server = app.listen(0, '127.0.0.1');
 try {
   const db = mongoose.connection.db;
-  const { insertedIds } = await db.collection('users').insertMany(['admin', 'manager'].map(role => ({ active: true, role })));
+  const { insertedIds } = await db.collection('users').insertMany(['admin', 'manager'].map(role => ({ active: true, role, email: role + '@example.org' })));
   const example = { name: 'Private data', created: new Date(), _id: new mongoose.Types.ObjectId() };
   await db.collection('leads').insertOne(example);
   await db.collection('leads').createIndex({ name: 1 });

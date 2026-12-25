@@ -5,6 +5,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Upload, Trash2, Printer, Loader2, ChevronDown, ChevronUp, LockKeyhole } from 'lucide-react';
 import api from '../api';
 import { Button, Field, Input, Textarea, Select, Loading, inr, fmtDateTime, toast, errMsg } from '../components/ui';
+import ApplicationPrint from '../components/ApplicationPrint';
 import DeveloperCredit from '../components/DeveloperCredit';
 import { Wordmark } from '../components/Layout';
 import type { FormField } from './leads/shared';
@@ -295,8 +296,7 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
           </div>
           {paid && (
             <div className="mt-6 rounded-md bg-sand-50 p-4 ring-1 ring-sand-200">
-              <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">Payment receipt</h2>
-                <Button size="sm" variant="secondary" onClick={() => window.print()}><Printer size={14} />Print</Button></div>
+              <h2 className="text-base font-semibold">Payment receipt</h2>
               <dl className="mt-2 grid gap-y-1 text-sm [overflow-wrap:anywhere] sm:grid-cols-[140px_1fr]">
                 <dt className="text-ink-soft">Receipt</dt><dd>{app.payment.receiptNo}</dd>
                 <dt className="text-ink-soft">Amount</dt><dd>{inr(app.fee)}</dd>
@@ -310,7 +310,22 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
         </div>
     );
   };
-  if (!editable && !portal) return <Shell institution={form.institution}>{summary()}</Shell>;
+  /* ---------- paper version: all steps, whichever is open ---------- */
+  const asked: FormField[] = [
+    ...(has('firstName') ? [] : [{ key: '$name', label: 'Full name', type: 'text', required: true, step: steps[0], section: 'Applicant' }]),
+    ...(has('phone') ? [] : [{ key: 'phone', label: 'Mobile number', type: 'phone', required: true, step: steps[0], section: 'Applicant' }]),
+    ...(has('email') ? [] : [{ key: 'email', label: 'Email', type: 'email', required: true, step: steps[0], section: 'Applicant' }]),
+    ...fields,
+  ].filter(shown);
+  const paper = <ApplicationPrint app={{ ...app, level: base.level, course: base.course }} institution={portal ? 'Mithila Institute of Management' : form.institution} title={form.title} name={fullName()} url={url}
+    docs={[...asked.filter((f) => f.type === 'file').map((f) => ({ label: f.label, required: f.required })), ...form.requiredDocs.map((label) => ({ label, required: true }))]}
+    steps={steps.map((name) => {
+      const own = asked.filter((f) => stepOf(f) === name);
+      return { name, sections: [...new Set(own.map((f) => f.section || ''))].map((title) => ({ title,
+        rows: own.filter((f) => (f.section || '') === title).map((field) => ({ field, value: field.key === '$name' ? base.name : getV(field.key) })) })) };
+    })} />;
+  const printButton = <Button type="button" size="sm" variant="secondary" onClick={() => window.print()}><Printer size={14} />Print application</Button>;
+  if (!editable && !portal) return <Shell institution={form.institution}>{summary()}<div className="mt-4">{printButton}</div>{paper}</Shell>;
 
   /* ---------- filling in ---------- */
   const docsOf = (label: string) => app.documents.map((d, i) => ({ ...d, i })).filter((d) => d.label === label);
@@ -553,7 +568,11 @@ export default function Apply({ portal }: { portal?: PortalForm }) {
   return (
     <Shell institution={form.institution} wide>
       {!editable && summary()}
-      <h2 className={portal ? 'mt-4 text-xl font-semibold' : 'text-[26px] font-semibold text-ink-soft'}>{form.title}</h2>
+      {paper}
+      <div className={`flex flex-wrap items-center justify-between gap-2 ${portal ? 'mt-4' : ''}`}>
+        <h2 className={portal ? 'text-xl font-semibold' : 'text-[26px] font-semibold text-ink-soft'}>{form.title}</h2>
+        {printButton}
+      </div>
       {editable && data.portal && <p className="mt-2 text-sm text-ink-soft">Complete the fields marked with a red asterisk (*) to unlock the next step. You can save a draft and return later.</p>}
       {app.status === 'correction' && <p className="mt-3 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-800"><b>Please correct your application:</b> {app.reviewRemarks}</p>}
       <div className="mt-4 space-y-3 [overflow-wrap:anywhere]">

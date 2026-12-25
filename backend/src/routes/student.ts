@@ -1,4 +1,5 @@
-import { sendUpload } from '../middleware/upload.js';
+import { sendUpload, checkUploads } from '../middleware/upload.js';
+import { accountLimit } from '../middleware/accountLimit.js';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import crypto from 'node:crypto';
@@ -24,10 +25,12 @@ const limit = (max: number) => rateLimit({ windowMs: 15 * 60000, limit: max, mes
 const clean = (v: unknown) => typeof v === 'string' ? v.trim().slice(0, 200) : '';
 r.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
-r.post('/login', limit(15), ah(async (req, res) => {
+const dummyHash = bcrypt.hashSync(crypto.randomUUID(), 12); // same response time for unknown emails
+r.post('/login', limit(15), accountLimit(), ah(async (req, res) => {
   const s = await Student.findOne({ email: clean(req.body.email).toLowerCase() }).select('+password');
   const failed = new HttpError(403, 'Incorrect email address or password.');
-  if (!s || typeof req.body.password !== 'string' || !await bcrypt.compare(req.body.password, s.password)) throw failed;
+  const valid = await bcrypt.compare(typeof req.body.password === 'string' ? req.body.password : '', s?.password || dummyHash);
+  if (!s || !valid) throw failed;
   const lead = await Lead.findById(s.lead);
   if (!lead || !matches(s, lead)) throw failed;
   const session = crypto.randomBytes(32).toString('hex');
@@ -43,6 +46,7 @@ r.post('/login', limit(15), ah(async (req, res) => {
   await logActivity(lead, 'verification', 'Student signed in to the portal', {
     meta: { event: 'login', sourceIp: req.ip },
   });
+  res.locals.signedIn = { name: lead.name };
   res.json({ session });
 }));
 
@@ -101,7 +105,7 @@ r.get('/queries', ah(async (_req, res) => {
   res.json(await studentQueries(res.locals.lead._id));
 }));
 
-r.post('/queries', limit(10), (req, res, next) => queryUpload(req, res, (e: any) => next(e?.code === 'LIMIT_FILE_SIZE' ? new HttpError(400, 'The attachment must be 2 MB or smaller.') : e)), ah(async (req, res) => {
+r.post('/queries', limit(10), (req, res, next) => queryUpload(req, res, (e: any) => next(e?.code === 'LIMIT_FILE_SIZE' ? new HttpError(400, 'The attachment must be 2 MB or smaller.') : e)), checkUploads, ah(async (req, res) => {
   const { s, lead } = res.locals;
   try {
     if (!verified(s)) throw new HttpError(403, 'Verify your email before sending a query.');

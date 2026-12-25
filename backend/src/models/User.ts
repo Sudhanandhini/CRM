@@ -27,7 +27,7 @@ userSchema.plugin(softDelete);
 // Email, phone and employee ID must each belong to one user only (deleted users included,
 // so restoring one can never create a duplicate).
 const UNIQUE: Record<string, string> = { email: 'Email', phone: 'Phone number', employeeId: 'Employee ID' };
-userSchema.pre('validate', async function unique(this: any, next) {
+userSchema.pre('validate', async function unique(this: any) {
   const taken: string[] = [];
   await Promise.all(Object.entries(UNIQUE).map(async ([k, label]) => {
     if (!this[k] || (!this.isNew && !this.isModified(k))) return;
@@ -35,17 +35,15 @@ userSchema.pre('validate', async function unique(this: any, next) {
       .setOptions({ withDeleted: true }).select('name deletedAt').lean<AnyDoc>();
     if (other) taken.push(`${label} ${this[k]} is already used by ${other.name}${other.deletedAt ? ' (deleted user)' : ''}`);
   }));
-  if (taken.length) return next(Object.assign(new Error(taken.join('. ')), { status: 409 }));
-  next();
+  if (taken.length) throw Object.assign(new Error(taken.join('. ')), { status: 409 });
 });
 
-userSchema.pre('save', async function hash(next) {
+userSchema.pre('save', async function hash() {
   if (!this.isNew && ['password', 'role', 'active', 'deletedAt', 'email'].some(k => this.isModified(k))) {
     this.sessionVersion = randomUUID();
   }
-  if (!this.isModified('password')) return next();
+  if (!this.isModified('password')) return;
   this.password = await bcrypt.hash(this.password, 12);
-  next();
 });
 
 userSchema.methods.matchPassword = function match(pw: string) { return bcrypt.compare(pw, this.password); };

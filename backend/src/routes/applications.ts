@@ -25,9 +25,9 @@ function dateFilter(q): AnyDoc {
 
 function filter(q): AnyDoc {
   const f: AnyDoc = dateFilter(q);
-  if (q.status) f.status = q.status;
-  if (q.payment) f['payment.status'] = q.payment;
-  if (q.course) f.course = q.course;
+  if (q.status) f.status = String(q.status);
+  if (q.payment) f['payment.status'] = String(q.payment);
+  if (q.course) f.course = String(q.course);
   if (q.q) {
     const rx = new RegExp(String(q.q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     f.$or = [{ name: rx }, { email: rx }, { phone: rx }, { applicationNo: rx }];

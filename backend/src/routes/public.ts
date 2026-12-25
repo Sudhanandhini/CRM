@@ -10,13 +10,13 @@ import LeadConfig from '../models/LeadConfig.js';
 import Application from '../models/Application.js';
 import User from '../models/User.js';
 import { ah, HttpError } from '../middleware/auth.js';
-import { upload, toFiles, UPLOAD_DIR, MAX_FILES } from '../middleware/upload.js';
+import { uploadFiles, removeUploads, toFiles, UPLOAD_DIR, MAX_FILES } from '../middleware/upload.js';
 import { captureLead, mapPayload, logActivity, hashKey, appUrl } from '../utils/leads.js';
 import { DocFile } from '../models/Document.js';
 import { notifyUsers, sendEmail, emailEnabled } from '../utils/notify.js';
 import {
   applicationLink, newToken, byToken, feeFor, nextApplicationNo, fileApplicantDocs, markPaid,
-  razorpayOn, testPaymentsAllowed, razorpayOrder, verifyCheckout, verifyRazorpayWebhook,
+  razorpayOn, testPaymentsAllowed, razorpayOrder, verifyCheckout, verifyRazorpayWebhook, safeEqual,
 } from '../utils/applications.js';
 
 /**
@@ -77,8 +77,8 @@ r.get('/webhooks/facebook', (req, res) => {
 });
 
 async function fetchFacebookLead(change: AnyDoc) {
-  const id = change.value?.leadgen_id;
-  if (!id || !process.env.FB_PAGE_ACCESS_TOKEN) { console.warn('Facebook lead skipped: leadgen_id or FB_PAGE_ACCESS_TOKEN missing'); return; }
+  const id = String(change.value?.leadgen_id || '');
+  if (!/^\d+$/.test(id) || !process.env.FB_PAGE_ACCESS_TOKEN) { console.warn('Facebook lead skipped: leadgen_id or FB_PAGE_ACCESS_TOKEN missing'); return; }
   const url = `https://graph.facebook.com/v19.0/${id}?fields=field_data,campaign_name,ad_name,form_id,platform,created_time&access_token=${encodeURIComponent(process.env.FB_PAGE_ACCESS_TOKEN)}`;
   const r2 = await fetch(url);
   const data = await r2.json() as AnyDoc;
@@ -90,11 +90,10 @@ async function fetchFacebookLead(change: AnyDoc) {
 
 r.post('/webhooks/facebook', (req, res) => {
   const secret = process.env.FB_APP_SECRET;
-  if (secret) {
-    const sig = String(req.get('x-hub-signature-256') || '');
-    const expected = `sha256=${crypto.createHmac('sha256', secret).update(req.rawBody || '').digest('hex')}`;
-    if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return res.sendStatus(401);
-  }
+  // Without the secret there is no way to tell Meta from anyone else, so nothing is accepted.
+  if (!secret) { console.warn('Facebook lead refused: set FB_APP_SECRET'); return res.sendStatus(503); }
+  const expected = `sha256=${crypto.createHmac('sha256', secret).update(req.rawBody || '').digest('hex')}`;
+  if (!safeEqual(String(req.get('x-hub-signature-256') || ''), expected)) return res.sendStatus(401);
   res.sendStatus(200); // reply at once; Meta retries slow webhooks
   const changes = (req.body?.entry || []).flatMap((e) => e.changes || []).filter((c) => c.field === 'leadgen');
   (async () => { for (const c of changes) await fetchFacebookLead(c).catch((e) => console.error('Facebook lead:', e.message)); })();
@@ -104,7 +103,7 @@ r.post('/webhooks/facebook', (req, res) => {
 
 r.post('/webhooks/google', ah(async (req, res) => {
   const b = req.body || {};
-  if (!process.env.GOOGLE_LEAD_KEY || b.google_key !== process.env.GOOGLE_LEAD_KEY) throw new HttpError(401, 'Invalid key');
+  if (!process.env.GOOGLE_LEAD_KEY || !safeEqual(String(b.google_key || ''), process.env.GOOGLE_LEAD_KEY)) throw new HttpError(401, 'Invalid key');
   const flat: AnyDoc = {};
   for (const c of b.user_column_data || []) flat[String(c.column_id || c.column_name || '').toLowerCase()] = c.string_value;
   await captureLead({
@@ -207,7 +206,10 @@ r.put('/apply/:token', ah(async (req, res) => {
   const app = await byToken(req.params.token);
   editable(app);
   for (const k of ['name', 'phone', 'level', 'course']) if (req.body[k] !== undefined) app[k] = String(req.body[k]).trim();
-  if (req.body.answers && typeof req.body.answers === 'object') app.answers = { ...(app.answers || {}), ...req.body.answers };
+  if (req.body.answers && typeof req.body.answers === 'object') {
+    app.answers = { ...(app.answers || {}), ...req.body.answers };
+    if (JSON.stringify(app.answers).length > 200_000) throw new HttpError(400, 'The answers are too long. Shorten them and try again.');
+  }
   // The server owns the declaration date, including when a draft is reopened.
   if (app.answers) delete app.answers.declarationDate;
   if (req.body.level !== undefined || req.body.course !== undefined) app.fee = await feeFor(app.level, app.course);
@@ -222,7 +224,7 @@ r.post('/apply/:token/documents', ah(async (req, res, next) => {
   res.locals.config = await LeadConfig.getMain();
   if (res.locals.portal) checkApplication(app, res.locals.config, true);
   next();
-}), upload.array('files', MAX_FILES), ah(async (req, res) => {
+}), ...uploadFiles('files'), ah(async (req, res) => {
   const { application: app, config: cfg } = res.locals;
   const files = (req.files as Express.Multer.File[]) || [];
   if (!files.length) throw new HttpError(400, 'Choose a file to upload');
@@ -237,12 +239,12 @@ r.post('/apply/:token/documents', ah(async (req, res, next) => {
     if (allowed.length && !allowed.includes(ext)) return `${fld.label}: only ${allowed.map((x) => x.replace('.', '')).join(', ')} files are allowed`;
     if (fld.maxMB && f.size > fld.maxMB * 1048576) return `${fld.label}: the file must be under ${fld.maxMB} MB`;
     return '';
-  }).find(Boolean);
+  }).find(Boolean)
+    || (app.documents.length + added.length > 20 ? 'You can upload up to 20 documents' : '');
   if (problem) {
-    await Promise.all(added.map((f) => fs.unlink(path.join(UPLOAD_DIR, path.basename(f.path))).catch(() => {})));
+    await removeUploads(files);
     throw new HttpError(400, problem);
   }
-  if (app.documents.length + added.length > 20) throw new HttpError(400, 'You can upload up to 20 documents');
   app.documents.push(...added);
   await app.save();
   res.json(await view(app));
@@ -314,8 +316,10 @@ r.post('/apply/:token/pay', ah(async (req, res) => {
   if (!(app.fee > 0)) throw new HttpError(400, 'No fee is due for this application');
   if (razorpayOn()) {
     const order = await razorpayOrder(app.fee, app.applicationNo, { application: String(app._id) });
-    app.payment = { ...(app.payment?.toObject?.() || {}), status: 'pending', orderId: order.id };
-    await app.save();
+    // Keep earlier orders too: the student may complete a checkout opened before this one.
+    const previous = app.payment?.orderId ? [app.payment.orderId] : [];
+    await Application.updateOne({ _id: app._id, 'payment.status': { $ne: 'paid' } },
+      { $set: { 'payment.status': 'pending', 'payment.orderId': order.id }, $addToSet: { 'payment.orderIds': { $each: [...previous, order.id] } } });
     return res.json({ gateway: 'razorpay', keyId: process.env.RAZORPAY_KEY_ID, orderId: order.id, amount: order.amount, currency: 'INR',
       name: INSTITUTION(), description: `Application fee ${app.applicationNo}`, prefill: { name: app.name, email: app.email, contact: app.phone } });
   }
@@ -329,7 +333,7 @@ r.post('/apply/:token/pay/verify', ah(async (req, res) => {
   if (!['submitted', 'approved'].includes(app.status) || !app.applicationNo || !(app.fee > 0)) throw new HttpError(400, 'Complete the form before paying');
   if (razorpayOn()) {
     const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body;
-    if (orderId !== app.payment?.orderId || !verifyCheckout(orderId, paymentId, signature)) throw new HttpError(400, 'Payment could not be verified. If money was deducted, it will be confirmed automatically or refunded');
+    if (typeof orderId !== 'string' || ![app.payment?.orderId, ...(app.payment?.orderIds || [])].includes(orderId) || !verifyCheckout(orderId, paymentId, signature)) throw new HttpError(400, 'Payment could not be verified. If money was deducted, it will be confirmed automatically or refunded');
     app = await markPaid(app, { txnId: paymentId, orderId, mode: 'Razorpay', token: req.params.token });
   } else if (testPaymentsAllowed() && req.body.test) {
     app = await markPaid(app, { txnId: `TEST${crypto.randomBytes(4).toString('hex').toUpperCase()}`, mode: 'Test payment', token: req.params.token });
@@ -342,7 +346,7 @@ r.post('/webhooks/razorpay', ah(async (req, res) => {
   if (!req.rawBody || !verifyRazorpayWebhook(req.rawBody, String(req.get('x-razorpay-signature') || ''))) return res.sendStatus(400);
   const p = req.body?.payload?.payment?.entity;
   if (['payment.captured', 'order.paid'].includes(req.body?.event) && p?.order_id) {
-    const app = await Application.findOne({ 'payment.orderId': p.order_id });
+    const app = await Application.findOne({ $or: [{ 'payment.orderId': String(p.order_id) }, { 'payment.orderIds': String(p.order_id) }] });
     if (app) await markPaid(app, { txnId: p.id, orderId: p.order_id, mode: `Razorpay ${p.method || ''}`.trim() });
   }
   res.json({ ok: true });

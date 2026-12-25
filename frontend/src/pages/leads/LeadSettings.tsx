@@ -83,9 +83,9 @@ function OwnersTab({ cfg, setCfg }: { cfg: LeadConfig; setCfg: (c: LeadConfig) =
                 <span className="min-w-0 flex-1 basis-[65%] sm:basis-0"><span className="block font-medium [overflow-wrap:anywhere]">{o.user.name}</span><span className="block truncate text-xs text-ink-faint">{o.user.email}</span></span>
                 <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" className="h-4 w-4 accent-[#062a52]" checked={o.active}
                   onChange={(e) => setCfg({ ...cfg, owners: owners.map((x, j) => (j === i ? { ...x, active: e.target.checked } : x)) })} />{o.active ? 'Taking leads' : 'On leave'}</label>
-                <button disabled={i === 0} onClick={() => move(i, -1)} className="p-1 text-ink-faint disabled:opacity-30" aria-label={`Move ${o.user.name} up`}><ArrowUp size={14} /></button>
-                <button disabled={i === owners.length - 1} onClick={() => move(i, 1)} className="p-1 text-ink-faint disabled:opacity-30" aria-label={`Move ${o.user.name} down`}><ArrowDown size={14} /></button>
-                <button onClick={() => removeOwner(o.user._id)} className="p-1 text-ink-faint hover:text-red-700" aria-label={`Remove ${o.user.name}`}><Trash2 size={14} /></button>
+                <button disabled={i === 0} onClick={() => move(i, -1)} className="p-2.5 text-ink-faint disabled:opacity-30 lg:p-1" aria-label={`Move ${o.user.name} up`}><ArrowUp size={14} /></button>
+                <button disabled={i === owners.length - 1} onClick={() => move(i, 1)} className="p-2.5 text-ink-faint disabled:opacity-30 lg:p-1" aria-label={`Move ${o.user.name} down`}><ArrowDown size={14} /></button>
+                <button onClick={() => removeOwner(o.user._id)} className="p-2.5 text-ink-faint hover:text-red-700 lg:p-1" aria-label={`Remove ${o.user.name}`}><Trash2 size={14} /></button>
               </li>
             ))}
           </ol>
@@ -341,7 +341,7 @@ document.getElementById('vq-enquiry').addEventListener('submit', async (e) => {
           <li>In the Meta developer app, add the <b>Webhooks</b> product, choose <b>Page</b> and subscribe to <b>leadgen</b>.</li>
           <li>Callback URL: <span className="break-all font-mono text-xs text-ink">{origin}/api/public/webhooks/facebook</span></li>
           <li>Verify token: the value of <span className="font-mono text-xs">FB_VERIFY_TOKEN</span> in the backend .env.</li>
-          <li>Set <span className="font-mono text-xs">FB_APP_SECRET</span> (signature check) and a long-lived <span className="font-mono text-xs">FB_PAGE_ACCESS_TOKEN</span> with leads_retrieval permission.</li>
+          <li>Set <span className="font-mono text-xs">FB_APP_SECRET</span> (required: without it, leads from Meta are refused) and a long-lived <span className="font-mono text-xs">FB_PAGE_ACCESS_TOKEN</span> with leads_retrieval permission.</li>
           <li>Subscribe the Page to the app. Leads arrive within seconds with the campaign name; Instagram leads are tagged Instagram.</li>
         </ol>
       </Card>

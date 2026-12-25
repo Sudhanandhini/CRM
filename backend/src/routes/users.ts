@@ -25,14 +25,14 @@ r.use(ah(async (req, _res, next) => {
 // A permanently removed user also leaves the round-robin list and assignment rules.
 trashRoutes(r, User, {
   roles: ['admin'],
-  scope: (req) => (req.query.role ? { role: req.query.role } : {}),
+  scope: (req) => (req.query.role ? { role: String(req.query.role) } : {}),
   onPurge: (u) => LeadConfig.updateOne({ key: 'main' }, { $pull: { owners: { user: u._id }, 'rules.$[].owners': u._id } }),
 });
 
 r.get('/', allow('admin', 'manager'), ah(async (req, res) => {
   const { role, q, active } = req.query;
   const f: AnyDoc = {};
-  if (role) f.role = role;
+  if (role) f.role = String(role);
   if (active !== undefined && active !== '') f.active = active === 'true';
   if (q) {
     const rx = new RegExp(String(q).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
@@ -45,6 +45,7 @@ r.post('/', allow('admin'), ah(async (req, res) => {
   const data = pick(req.body);
   data.password = staffPassword(req.body.password);
   const user = await User.create(data);
+  if (user.role === 'admin') res.locals.newAdmin = user.name;
   const o = user.toObject(); delete o.password;
   res.status(201).json(o);
 }));
@@ -54,9 +55,11 @@ r.put('/:id', allow('admin'), ah(async (req, res) => {
   if (!user) throw new HttpError(404, 'User not found');
   if (req.body.active === false && String(user._id) === String(req.user._id)) throw new HttpError(400, 'You cannot deactivate your own account');
   if (req.body.role && req.body.role !== 'admin' && String(user._id) === String(req.user._id)) throw new HttpError(400, 'You cannot remove your own admin role');
+  const wasAdmin = user.role === 'admin';
   Object.assign(user, pick(req.body));
   if (req.body.password !== undefined) user.password = staffPassword(req.body.password);
   await user.save();
+  if (user.role === 'admin' && !wasAdmin) res.locals.newAdmin = user.name;
   const o = user.toObject(); delete o.password; delete o.sessionVersion;
   res.json(o);
 }));
