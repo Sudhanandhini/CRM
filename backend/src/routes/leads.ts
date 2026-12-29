@@ -649,7 +649,14 @@ r.put('/followups/:aid', allow('admin', 'manager', 'counsellor'), ah(async (req,
   const a = await LeadActivity.findOne({ _id: req.params.aid, type: 'followup' });
   if (!a) throw new HttpError(404, 'Follow-up not found');
   const lead = await leadFor(req, a.lead);
-  if (req.body.done) { a.doneAt = new Date(); a.outcome = req.body.outcome || 'Done'; }
+  if (req.body.done) {
+    const outcome = typeof req.body.outcome === 'string' ? req.body.outcome.trim() : '';
+    if ((req.user.actualRole ?? req.user.role) === 'admin' && !outcome) {
+      throw new HttpError(400, 'Enter an outcome before completing the follow-up');
+    }
+    a.doneAt = new Date();
+    a.outcome = outcome || 'Done';
+  }
   if (req.body.dueAt) { a.dueAt = new Date(req.body.dueAt); a.remindedAt = undefined; a.doneAt = undefined; }
   await a.save();
   if (req.body.done) await Lead.updateOne({ _id: lead._id }, { lastActivityAt: new Date() });

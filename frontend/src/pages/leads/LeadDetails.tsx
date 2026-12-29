@@ -147,6 +147,7 @@ export default function LeadDetails() {
   const [msg, setMsg] = useState<any>({ subject: '', body: '' });
   const [doneOf, setDoneOf] = useState<any>(null);
   const { user } = useAuth();
+  const outcomeRequired = (user.actualRole ?? user.role) === 'admin';
   const [prefs] = useState(() => loadPrefs(user._id));
   const [reassignOpen, setReassignOpen] = useState(false);
 
@@ -477,8 +478,8 @@ export default function LeadDetails() {
       </Modal>
 
       <Modal open={!!doneOf} onClose={() => setDoneOf(null)} title={doneOf ? `Done: ${doneOf.title}` : ''}
-        footer={<><Button variant="secondary" onClick={() => setDoneOf(null)}>Cancel</Button><Button onClick={markDone} loading={busy === 'done'}>Mark done</Button></>}>
-        <Field label="Outcome"><Input value={doneOf?.outcome || ''} onChange={(e) => setDoneOf({ ...doneOf, outcome: e.target.value })} placeholder="e.g. Shared fee structure, will visit Saturday" /></Field>
+        footer={<><Button variant="secondary" onClick={() => setDoneOf(null)}>Cancel</Button><Button onClick={markDone} disabled={outcomeRequired && !doneOf?.outcome?.trim()} loading={busy === 'done'}>Mark done</Button></>}>
+        <Field label={outcomeRequired ? 'Outcome (required)' : 'Outcome'}><Input required={outcomeRequired} value={doneOf?.outcome || ''} onChange={(e) => setDoneOf({ ...doneOf, outcome: e.target.value })} placeholder="e.g. Shared fee structure, will visit Saturday" /></Field>
       </Modal>
 
       <Modal open={!!edit} onClose={() => setEdit(null)} title="Edit lead"

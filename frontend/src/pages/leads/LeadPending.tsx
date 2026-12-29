@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { CountFilter, LeadContact } from './LeadListControls';
 import { CalendarDays, CalendarClock, UserPlus, Clock, CreditCard, AlertCircle, RefreshCw, ExternalLink, CheckCircle2 } from 'lucide-react';
 import api from '../../api';
+import { useAuth } from '../../context/AuthContext';
 import { useFetch, Card, Button, Modal, Field, Input, Loading, Empty, Pagination, usePaged, fmtDateTime, toast, errMsg } from '../../components/ui';
 import { DateFilter, DUE_PRESETS } from './filterControls';
 import { useIsManager, LeadNumber, LeadTabs, StageBadge, useLeadConfig } from './shared';
@@ -15,6 +16,8 @@ const ago = (d: string) => {
 /** What needs attention now: untouched leads, follow-ups due today and overdue, idle leads and unpaid applications. Refreshes every minute. */
 export default function LeadPending() {
   const manager = useIsManager();
+  const { user } = useAuth();
+  const outcomeRequired = (user.actualRole ?? user.role) === 'admin';
   const { config } = useLeadConfig();
   const [dates, setDates] = useState({ from: '', to: '', range: '' });
   const dated = !!(dates.from || dates.to);
@@ -147,9 +150,9 @@ export default function LeadPending() {
         </>
       )}
       <Modal open={!!doneOf} onClose={() => setDoneOf(null)} title="Complete follow-up"
-        footer={<><Button variant="secondary" onClick={() => setDoneOf(null)}>Cancel</Button><Button onClick={markDone} loading={busy}>Mark done</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setDoneOf(null)}>Cancel</Button><Button onClick={markDone} disabled={outcomeRequired && !doneOf?.outcome?.trim()} loading={busy}>Mark done</Button></>}>
         <p className="mb-3 text-sm">{doneOf?.leadName} · {doneOf?.title}</p>
-        <Field label="Outcome"><Input placeholder="What happened?" value={doneOf?.outcome || ''} onChange={(e) => setDoneOf({ ...doneOf, outcome: e.target.value })} /></Field>
+        <Field label={outcomeRequired ? 'Outcome (required)' : 'Outcome'}><Input required={outcomeRequired} placeholder="What happened?" value={doneOf?.outcome || ''} onChange={(e) => setDoneOf({ ...doneOf, outcome: e.target.value })} /></Field>
       </Modal>
     </>
   );

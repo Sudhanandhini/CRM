@@ -109,7 +109,12 @@ try {
   assert.equal(mine.counts.overdue, 1);
   assert.equal(mine.overdue[0].lead.leadNo, rows[0].leadNo);
   assert.equal(mine.untouched[0].nextTask.title, 'Call');
-  await request('followups/' + mine.overdue[0]._id, 'counsellor', { done: true, outcome: 'Done' });
+  const taskPath = 'followups/' + mine.overdue[0]._id;
+  for (const outcome of [undefined, '', '   ', 123]) {
+    await request(taskPath, 'admin', { done: true, outcome }, 400);
+  }
+  assert.ok(!(await LeadActivity.findById(mine.overdue[0]._id)).doneAt);
+  await request(taskPath, 'counsellor', { done: true });
   assert.equal((await request('pending')).counts.overdue, 1);
   const updated = await request('pending', 'counsellor');
   assert.equal(updated.untouched[0].nextTask.body, 'Check documents');
