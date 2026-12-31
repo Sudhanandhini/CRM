@@ -156,11 +156,18 @@ test('access control and security log', async t => {
     await eventually(() => Notification.exists({ user: root._id, title: 'New Super Admin account' }));
   });
 
-  await t.test('the log cannot be granted to another role', async () => {
-    await Settings.create({ key: 'main', access: { counsellor: ['leads', 'security', 'backups'] } }).catch(() => {});
-    assert.equal((await send('GET', 'security', other)).status, 403);
-    assert.equal((await send('GET', 'backups', other)).status, 403);
-    await Settings.deleteMany({});
+  await t.test('backups and security open only to a role they are granted to, one section at a time', async () => {
+    const status = async (path, who) => (await send('GET', path, who)).status;
+    for (const [section, locked] of [['security', 'backups'], ['backups', 'security']]) {
+      assert.equal((await send('PUT', 'permissions', admin, { counsellor: [section] })).status, 200);
+      assert.equal(await status(section, other), 200);
+      assert.equal(await status(locked, other), 403);
+      assert.equal(await status(section, accounts), 403);
+      assert.equal(await status('permissions', other), 403);
+    }
+    assert.equal((await send('PUT', 'permissions', admin, { counsellor: [] })).status, 200);
+    assert.equal(await status('backups', other), 403);
+    assert.equal(await status('security', other), 403);
   });
 
   await t.test('demo passwords only open the password page on a live site', async () => {

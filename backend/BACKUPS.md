@@ -1,6 +1,6 @@
 # CRM database backups
 
-Open **Backups** as a Super Admin to check status or download an encrypted archive. The backend checks at startup and every minute for a new day in India. It retries failures every 15 minutes. Keep the process running. A restart creates the current day's missing backup, but cannot recreate days missed during downtime.
+Open **Backups** as a Super Admin (or a role given Backups on the Permissions page) to check status or download an encrypted archive. The backend checks at startup and every minute for a new day in India. It retries failures every 15 minutes. Keep the process running. A restart creates the current day's missing backup, but cannot recreate days missed during downtime.
 
 Completed archives cover today and the previous six calendar days. Cleanup runs after success. Failed runs preserve earlier copies. Downloads and external copies have their own retention requirements.
 

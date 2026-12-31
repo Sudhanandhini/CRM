@@ -7,7 +7,7 @@ import { useFetch, PageHeader, Card, Table, Button, Loading, toast, errMsg } fro
 const SECTIONS = [
   { key: 'leads', label: 'Leads', grants: 'Every lead, re-assign owners, lead settings, API keys and integrations.',
     manager: 'Every lead and lead settings (not API keys)', counsellor: 'Their own leads', accounts: 'Not available' },
-  { key: 'formdesk', label: 'Form Desk', grants: 'Review, approve and reject applications; record fee payments; delete applications.',
+  { key: 'formdesk', label: 'Admissions', grants: 'Review, approve and reject applications; record fee payments; delete applications.',
     manager: 'Review applications', counsellor: 'Their leads\' applications (on the lead page)', accounts: 'View applications and record payments' },
   { key: 'documents', label: 'Documents', grants: 'Every folder, top-level folders, letter templates, restore deleted files.',
     manager: 'Every folder and templates', counsellor: 'Shared folders and their own leads\' folders', accounts: 'Not available' },
@@ -15,6 +15,10 @@ const SECTIONS = [
     manager: 'Every lead and application report', counsellor: 'Reports on their own leads', accounts: 'Application and payment reports' },
   { key: 'users', label: 'Users', grants: 'Add, edit, deactivate, delete and restore users. Super Admin accounts stay admin-only.',
     manager: 'View the team', counsellor: 'Not available', accounts: 'Not available' },
+  { key: 'backups', label: 'Backups', grants: 'Backup status, create today\'s backup, download encrypted copies of the whole database.',
+    manager: 'Not available', counsellor: 'Not available', accounts: 'Not available' },
+  { key: 'security', label: 'Security', grants: 'The full activity log of all staff and students, and signing everyone else out, including Super Admins.',
+    manager: 'Not available', counsellor: 'Not available', accounts: 'Not available' },
 ];
 const ROLES = [{ value: 'manager', label: 'Admission Manager' }, { value: 'counsellor', label: 'Counsellor' }, { value: 'accounts', label: 'Accounts' }];
 

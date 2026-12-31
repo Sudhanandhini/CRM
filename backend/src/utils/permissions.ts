@@ -1,7 +1,7 @@
 import Settings from '../models/Settings.js';
 
 // Sections an admin can open up to another role with full access. Each matches a page path and an API router.
-export const SECTIONS = ['leads', 'formdesk', 'documents', 'reports', 'users'];
+export const SECTIONS = ['leads', 'formdesk', 'documents', 'reports', 'users', 'backups', 'security'];
 export const GRANTABLE_ROLES = ['manager', 'counsellor', 'accounts'];
 
 /** Sections granted to a role (empty for admin, who has everything). */

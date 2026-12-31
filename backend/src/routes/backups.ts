@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { ah, allow, protect, HttpError } from '../middleware/auth.js';
+import { ah, allow, grant, protect, HttpError } from '../middleware/auth.js';
 import { backupState, ensureDailyBackup, history, storage } from '../utils/backups.js';
 
 const router = Router();
-router.use(protect, allow('admin'));
+router.use(protect, grant('backups'), allow('admin'));
 router.get('/', ah(async (_req, res) => {
   res.json({ ...backupState(), files: await history() });
 }));

@@ -66,8 +66,8 @@ export default function App() {
         <Route path="reports" element={<Guard section="reports"><Reports /></Guard>} />
         <Route path="users" element={<Guard section="users" roles={['admin', 'manager']}><UsersPage /></Guard>} />
         <Route path="permissions" element={<Guard roles={['admin']}><Permissions /></Guard>} />
-        <Route path="backups" element={<Guard roles={['admin']}><Backups /></Guard>} />
-        <Route path="security" element={<Guard roles={['admin']}><Security /></Guard>} />
+        <Route path="backups" element={<Guard section="backups" roles={['admin']}><Backups /></Guard>} />
+        <Route path="security" element={<Guard section="security" roles={['admin']}><Security /></Guard>} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="profile" element={<Profile />} />
         <Route path="*" element={<Navigate to="/" replace />} />

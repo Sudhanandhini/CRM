@@ -6,12 +6,12 @@ import Application from '../models/Application.js';
 import Lead from '../models/Lead.js';
 import Student from '../models/Student.js';
 import User from '../models/User.js';
-import { ah, allow, protect } from '../middleware/auth.js';
+import { ah, allow, grant, protect } from '../middleware/auth.js';
 import { filterRange } from '../utils/leads.js';
 
-/** Security log for Super Admins. It is not a section that can be granted to other roles. */
+/** Security log for Super Admins, and for roles given the Security section (Permissions page). */
 const r = Router();
-r.use(protect, allow('admin'));
+r.use(protect, grant('security'), allow('admin'));
 
 r.get('/', ah(async (req, res) => {
   const page = Math.max(1, Math.min(100_000, Math.floor(Number(req.query.page) || 1)));
